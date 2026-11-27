@@ -13,11 +13,13 @@
   let nativeLyricsRequest;
   let accountStorefront;
   let pendingStorefront;
-  let pendingMetadata;
+  const pendingMetadata = new Set();
   let pendingCoverVideo;
   const subscriptions = [];
   let lyricsLanguage = document.currentScript?.dataset?.lyricsLanguage;
   let queueRevision = 0;
+  let lastQueuePosition;
+  const QUEUE_LIMIT = 100;
   let favoriteState = null;
   let favoriteStateSongId = null;
   let favoriteRead;
@@ -158,21 +160,51 @@
     } finally { clearTimeout(timeout); }
   }
 
+  function currentQueuePosition(queue, items) {
+    const position = Number(queue?.position ?? -1);
+    if (Number.isInteger(position) && position >= 0 && position < items.length) return position;
+    const playingId = queueItemId(read('nowPlayingItem', null));
+    return playingId ? items.findIndex(item => queueItemId(item) === playingId) : -1;
+  }
+
   function getQueueState() {
     const queue = read('queue', null);
     const items = Array.isArray(queue?.items) ? queue.items : [];
+    const position = currentQueuePosition(queue, items);
+    // Use overlapping windows so there are upcoming rows without shifting the slice on every track change.
+    const step = QUEUE_LIMIT / 2;
+    const start = Math.max(0, Math.min(items.length - QUEUE_LIMIT, Math.floor((position - step / 2) / step) * step));
+    const end = Math.min(items.length, start + QUEUE_LIMIT);
+    const occurrences = new Map();
+    const rows = [];
+    for (let index = 0; index < end; index++) {
+      const item = items[index];
+      const id = queueItemId(item);
+      const key = id || 'empty';
+      const occurrence = (occurrences.get(key) || 0) + 1;
+      occurrences.set(key, occurrence);
+      if (index < start) continue;
+      const params = item?.attributes?.playParams || item?.playParams || {};
+      const isVideo = /^(?:library-)?music-videos?$/.test(params.kind || item?.type || '');
+      const appleId = isVideo ? '' : [params.catalogId, params.id, item?.id].find(id => /^\d+$/.test(id));
+      const durationMs = Number(item?.attributes?.durationInMillis ?? item?.durationInMillis ?? 0);
+      rows.push({
+        index,
+        id,
+        rowKey: `${key}#${occurrence}`,
+        appleId: String(appleId || ''),
+        title: item?.attributes?.name || item?.title || '',
+        artist: item?.attributes?.artistName || item?.artistName || '',
+        duration: Number.isFinite(durationMs) && durationMs > 0 ? Math.round(durationMs / 1000) : 0,
+        artwork: String(item?.attributes?.artwork?.url || item?.artwork?.url || '').replaceAll('{w}', '160').replaceAll('{h}', '160'),
+      });
+    }
     return {
-      position: Number(queue?.position) || 0,
+      position,
       revision: queueRevision,
       songId: songInfo?.appleId || null,
       canSelect: !!method('changeToMediaAtIndex') && !!method('play'),
-      items: items.slice(0, 100).map((item, index) => ({
-        index,
-        id: queueItemId(item),
-        title: item?.attributes?.name || item?.title || '',
-        artist: item?.attributes?.artistName || item?.artistName || '',
-        artwork: String(item?.attributes?.artwork?.url || item?.artwork?.url || '').replaceAll('{w}', '96').replaceAll('{h}', '96'),
-      })),
+      items: rows,
     };
   }
 
@@ -266,6 +298,11 @@
 
   function publishState(force = false) {
     if (!music) return;
+    const position = read('queue', null)?.position;
+    if (!Object.is(position, lastQueuePosition)) {
+      lastQueuePosition = position;
+      queueRevision++;
+    }
     const state = getState();
     // While playing, the per-frame timeline already sends the precise time.
     // Do not broadcast a duplicate full control snapshot for a time-only event.
@@ -369,10 +406,6 @@
     } catch (_) { return null; }
     finally { clearTimeout(timeout); if (pendingLyrics === controller) pendingLyrics = null; }
   }
-
-  const metadataCache = new Map();
-  const METADATA_TTL = 6 * 60 * 60 * 1000;
-  const METADATA_MISS_TTL = 30 * 60 * 1000;
 
   const coverVideoCache = new Map();
   const COVER_VIDEO_TTL = 6 * 60 * 60 * 1000;
@@ -497,39 +530,29 @@
     return null;
   }
 
-  async function fetchCatalogSongAttributes(storefront, language, id, headers, signal) {
-    const query = new URLSearchParams({ l: language });
-    const url = 'https://amp-api.music.apple.com/v1/catalog/' + storefront + '/songs/' + encodeURIComponent(id) + '?' + query.toString();
+  async function fetchCatalogSongAttributes(storefront, language, ids, headers, signal) {
+    const query = new URLSearchParams({ ids: ids.join(','), l: language });
+    const url = 'https://amp-api.music.apple.com/v1/catalog/' + storefront + '/songs?' + query.toString();
     const response = await fetch(url, { headers, credentials: 'include', signal });
     if (!response.ok) return null;
-    const attributes = (await response.json())?.data?.[0]?.attributes;
-    return attributes ? {
-      name: attributes.name || '',
-      artistName: attributes.artistName || '',
-      albumName: attributes.albumName || '',
-      isrc: attributes.isrc || '',
-      genreNames: attributes.genreNames || [],
-    } : null;
+    const items = (await response.json())?.data;
+    return Array.isArray(items) ? new Map(items.map(item => [item.id, item.attributes])) : null;
   }
 
   // Title correction for the AMLL player only: fetch the song resource with the
   // storefront/language of the selected region and return its title/artist/album.
   // The page keeps its own Apple Music metadata; only the extension player shows this.
-  async function requestCatalogMetadata(id, mode) {
-    if (!id || !music || !['original', 'cn', 'jp'].includes(mode)) return null;
-    const cacheKey = mode + ':' + id;
-    const cached = metadataCache.get(cacheKey);
-    if (cached && cached.expires > Date.now()) return cached.value;
-    const developerToken = music.developerToken || music.configuration?.app?.developerToken;
-    if (!developerToken) return null;
-    pendingMetadata?.abort();
+  async function requestCatalogMetadata(songs, mode) {
+    const developerToken = music?.developerToken || music?.configuration?.developerToken || music?.configuration?.app?.developerToken;
+    if (!developerToken || !songs.length) return {};
+    const ids = songs.map(song => song.appleId);
     const controller = new AbortController();
-    pendingMetadata = controller;
+    pendingMetadata.add(controller);
     const timeout = setTimeout(() => controller.abort(), 8000);
     try {
       const headers = { Authorization: 'Bearer ' + developerToken, Accept: 'application/json' };
       if (music.musicUserToken) headers['Music-User-Token'] = music.musicUserToken;
-      const account = await getAccountStorefront(headers);
+      const account = mode === 'original' ? null : await getAccountStorefront(headers);
       const fallback = account || validStorefront(music.storefrontId) || 'us';
       const language = mode === 'jp' ? 'ja-JP' : 'zh-CN';
       // The storefront decides whether a track exists there, the language decides
@@ -540,22 +563,29 @@
         ? [['jp', 'ja-JP'], ['cn', 'zh-Hans-CN'], ['us', 'zh-Hans-CN'], ['hk', 'zh-Hant-HK'], ['tw', 'zh-Hant-TW'], ['kr', 'ko-KR']]
         : [[mode, language], [fallback, language]];
       const uniqueTargets = [...new Map(targets.map(target => [target[0], target])).values()];
-      const results = new Map();
-      // Probe in parallel: this runs while the player is already on screen.
-      await Promise.all(uniqueTargets.map(async target => {
-        try { results.set(target[0], await fetchCatalogSongAttributes(target[0], target[1], id, headers, controller.signal)); }
-        catch (_) { results.set(target[0], null); }
+      const batches = await Promise.all(uniqueTargets.map(async ([storefront, locale]) => {
+        const values = await fetchCatalogSongAttributes(storefront, locale, ids, headers, controller.signal).catch(() => null);
+        return [storefront, values];
       }));
-      if (controller.signal.aborted) return null;
-      const picked = mode === 'original'
-        ? pickOriginalMetadata(results, `${songInfo?.title || ''} ${songInfo?.artist || ''}`)
-        : (results.get(mode) || results.get(fallback) || null);
-      const value = picked && (picked.name || picked.artistName) ? picked : null;
-      metadataCache.set(cacheKey, { value, expires: Date.now() + (value ? METADATA_TTL : METADATA_MISS_TTL) });
-      if (metadataCache.size > 80) metadataCache.delete(metadataCache.keys().next().value);
-      return value;
-    } catch (_) { return null; }
-    finally { clearTimeout(timeout); if (pendingMetadata === controller) pendingMetadata = null; }
+      const complete = batches.every(([, values]) => values !== null);
+      const corrections = {};
+      for (const { appleId, title, artist } of songs) {
+        const results = new Map(batches.map(([storefront, values]) => [storefront, values?.get(appleId)]));
+        const picked = mode === 'original'
+          ? pickOriginalMetadata(results, `${title || ''} ${artist || ''}`)
+          : results.get(mode) || results.get(fallback);
+        if (picked?.name || picked?.artistName) {
+          corrections[appleId] = { name: picked.name, artistName: picked.artistName, albumName: picked.albumName };
+        } else if (complete) {
+          // An absent key can be retried after a storefront request fails.
+          corrections[appleId] = null;
+        }
+      }
+      return corrections;
+    } finally {
+      clearTimeout(timeout);
+      pendingMetadata.delete(controller);
+    }
   }
 
   function syncSong(force = false) {
@@ -645,10 +675,10 @@
       return { ttml, appleId: current.appleId, title: current.title, artist: current.artist };
     }
     if (command === 'catalogMetadata') {
-      const id = String(value?.appleId || '');
-      const mode = value?.mode;
-      if (!/^\d+$/.test(id) || !['original', 'cn', 'jp'].includes(mode)) throw new Error('Invalid metadata request');
-      return requestCatalogMetadata(id, mode);
+      const { songs, mode } = value || {};
+      if (!Array.isArray(songs) || songs.length > QUEUE_LIMIT || !['original', 'cn', 'jp'].includes(mode)
+        || songs.some(song => typeof song?.appleId !== 'string' || !/^\d+$/.test(song.appleId))) throw new Error('Invalid metadata request');
+      return requestCatalogMetadata(songs, mode);
     }
     if (command === 'queue') {
       syncSong();
@@ -668,7 +698,7 @@
       const changeToMediaAtIndex = method('changeToMediaAtIndex');
       if (!changeToMediaAtIndex) throw playerError('playerQueueControlUnavailable', 'Selecting queue items is unavailable');
       try {
-        if (index === Number(queue.position)) {
+        if (index === currentQueuePosition(queue, items)) {
           const playTarget = method('play');
           if (!playTarget) throw playerError('playerQueuePlayFailed', 'Unable to resume playback');
           await playTarget.play();
@@ -806,7 +836,11 @@
   function attach(instance) {
     music = instance;
     for (const name of ['nowPlayingItemDidChange', 'playbackStateDidChange', 'playbackTimeDidChange', 'playbackDurationDidChange', 'playbackVolumeDidChange', 'volumeDidChange', 'shuffleModeDidChange', 'repeatModeDidChange', 'queueItemsDidChange']) {
-      const listener = () => { if (name === 'queueItemsDidChange') queueRevision++; syncSong(); publishState(); };
+      const listener = () => {
+        if (name === 'queueItemsDidChange' || name === 'shuffleModeDidChange') queueRevision++;
+        syncSong();
+        publishState();
+      };
       try { instance.addEventListener(name, listener); subscriptions.push([name, listener]); } catch (_) { }
     }
     syncSong();
@@ -831,7 +865,7 @@
     if (frame) cancelAnimationFrame(frame);
     pendingLyrics?.abort();
     pendingStorefront?.abort();
-    pendingMetadata?.abort();
+    for (const controller of pendingMetadata) controller.abort();
     pendingCoverVideo?.abort();
     favoriteRead?.controller?.abort();
     for (const [name, listener] of timelineListeners) timelineElement?.removeEventListener(name, listener);

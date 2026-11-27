@@ -25,11 +25,13 @@ const handledLibraryChanges = { local: 0, cache: 0 };
 const pendingCommands = new Map();
 const TITLE_FIX_TTL = 6 * 60 * 60 * 1000;
 const TITLE_FIX_MISS_TTL = 30 * 60 * 1000;
-const TITLE_FIX_MEMORY_LIMIT = 80;
+const TITLE_FIX_MEMORY_LIMIT = 150;
 const TITLE_FIX_BUCKET_LIMIT = 150;
 // Bump when the original-region pick rule changes so cached picks are dropped.
 const TITLE_FIX_RULE = 7;
 const titleFixMemory = new Map();
+const pendingTitleFixes = new Map();
+let titleFixStorageWrite = Promise.resolve();
 let titleFix = null;
 let titleFixRequest = 0;
 const songIdentity = (song) => song?.appleId || `${song?.title || ''}-${song?.artist || ''}-${song?.album || ''}`;
@@ -48,6 +50,7 @@ function getAppleMusicLyricsLanguage() {
 }
 
 function rememberTitleFix(key, entry) {
+    titleFixMemory.delete(key);
     titleFixMemory.set(key, entry);
     if (titleFixMemory.size > TITLE_FIX_MEMORY_LIMIT) titleFixMemory.delete(titleFixMemory.keys().next().value);
 }
@@ -67,8 +70,11 @@ function frameSongInfo(song) {
 }
 
 function applyTitleFix() {
-    amllPlayer?.updateSong(frameSongInfo(currentSongInfo));
-    if (cachedLyricsArguments) cachedLyricsArguments[1] = frameSongInfo(cachedLyricsArguments[1]);
+    const song = frameSongInfo(currentSongInfo);
+    amllPlayer?.updateSong(song);
+    if (cachedLyricsArguments && songIdentity(cachedLyricsArguments[1]) === songIdentity(song)) {
+        cachedLyricsArguments[1] = song;
+    }
 }
 
 // Restore the page-provided metadata as soon as the correction stops applying.
@@ -78,61 +84,139 @@ function clearTitleFix() {
     applyTitleFix();
 }
 
-async function readStoredTitleFix(mode, appleId) {
-    if (!pBrowser?.storage?.local) return undefined;
+function readMemoryTitleFix(mode, appleId) {
+    const key = mode + ':' + appleId;
+    const entry = titleFixMemory.get(key);
+    if (!entry) return undefined;
+    if (entry.expires <= Date.now()) {
+        titleFixMemory.delete(key);
+        return undefined;
+    }
+    rememberTitleFix(key, entry);
+    return entry.value;
+}
+
+async function readTitleFixes(mode, songs) {
+    const values = {};
+    const missing = [];
+    for (const { appleId } of songs) {
+        const value = readMemoryTitleFix(mode, appleId);
+        if (value === undefined) missing.push(appleId);
+        else values[appleId] = value;
+    }
+    if (!missing.length || !pBrowser?.storage?.local) return values;
     const key = titleFixStorageKey(mode);
     try {
         const bucket = (await storageLocalGet({ [key]: null }))?.[key];
-        const entry = bucket?.[appleId];
-        if (entry?.value && entry.rule === TITLE_FIX_RULE && entry.expires > Date.now()) return entry.value;
+        for (const appleId of missing) {
+            const value = readMemoryTitleFix(mode, appleId);
+            const entry = bucket?.[appleId];
+            if (value !== undefined) values[appleId] = value;
+            else if (entry?.value && entry.rule === TITLE_FIX_RULE && entry.expires > Date.now()) {
+                values[appleId] = entry.value;
+                rememberTitleFix(mode + ':' + appleId, entry);
+            }
+        }
     } catch (_) { }
-    return undefined;
+    return values;
 }
 
-function storeTitleFix(mode, appleId, value) {
-    if (!value || !pBrowser?.storage?.local) return;
+function storeTitleFixes(mode, updates) {
+    if (!Object.keys(updates).length || !pBrowser?.storage?.local) return;
     const key = titleFixStorageKey(mode);
-    const now = Date.now();
-    (async () => {
-        let bucket = {};
-        try { bucket = (await storageLocalGet({ [key]: null }))?.[key] || {}; } catch (_) { }
-        const entries = Object.entries(bucket).filter(entry => entry[1]?.expires > now && entry[1]?.rule === TITLE_FIX_RULE);
-        entries.push([appleId, { value, rule: TITLE_FIX_RULE, expires: now + TITLE_FIX_TTL }]);
-        entries.sort((first, second) => first[1].expires - second[1].expires);
-        try { await storageLocalSet({ [key]: Object.fromEntries(entries.slice(-TITLE_FIX_BUCKET_LIMIT)) }); } catch (_) { }
-    })();
+    titleFixStorageWrite = titleFixStorageWrite.then(async () => {
+        const bucket = (await storageLocalGet({ [key]: null }))?.[key];
+        const now = Date.now();
+        const entries = Object.entries({ ...bucket, ...updates })
+            .filter(([, entry]) => entry?.expires > now && entry.rule === TITLE_FIX_RULE)
+            .sort((first, second) => first[1].expires - second[1].expires);
+        await storageLocalSet({ [key]: Object.fromEntries(entries.slice(-TITLE_FIX_BUCKET_LIMIT)) });
+    }).catch(() => {});
+}
+
+async function fetchTitleFixes(mode, songs) {
+    const values = {};
+    const missing = [];
+    const requests = new Set();
+    for (const song of songs) {
+        const value = readMemoryTitleFix(mode, song.appleId);
+        const pending = pendingTitleFixes.get(mode + ':' + song.appleId);
+        if (value !== undefined) values[song.appleId] = value;
+        else if (pending) requests.add(pending);
+        else missing.push(song);
+    }
+    if (missing.length) {
+        const request = sendPlayerCommand('catalogMetadata', { mode, songs: missing }).then(result => {
+            const stored = {};
+            const now = Date.now();
+            for (const { appleId } of missing) {
+                if (!result || !Object.hasOwn(result, appleId)) continue;
+                const value = result[appleId];
+                const entry = { value, rule: TITLE_FIX_RULE, expires: now + (value ? TITLE_FIX_TTL : TITLE_FIX_MISS_TTL) };
+                rememberTitleFix(mode + ':' + appleId, entry);
+                if (value) stored[appleId] = entry;
+            }
+            storeTitleFixes(mode, stored);
+            return result;
+        }).catch(() => null).finally(() => {
+            for (const { appleId } of missing) pendingTitleFixes.delete(mode + ':' + appleId);
+        });
+        for (const { appleId } of missing) pendingTitleFixes.set(mode + ':' + appleId, request);
+        requests.add(request);
+    }
+    const results = Object.assign({}, ...await Promise.all(requests));
+    for (const { appleId } of songs) {
+        if (Object.hasOwn(results, appleId)) values[appleId] = results[appleId];
+    }
+    return values;
+}
+
+function titleCorrectionMode() {
+    const mode = currentSettings.appleMusicTitleCorrection;
+    return currentSettings.isEnabled && amllHost?.isConnected && !nativeMode && ['original', 'cn', 'jp'].includes(mode) ? mode : null;
+}
+
+function queueTitleFixSongs(items) {
+    const songs = new Map();
+    if (Array.isArray(items)) {
+        for (const item of items.slice(0, 100)) {
+            if (typeof item?.appleId !== 'string' || !/^\d+$/.test(item.appleId) || songs.has(item.appleId)) continue;
+            songs.set(item.appleId, { appleId: item.appleId, title: item.title, artist: item.artist });
+        }
+    }
+    return [...songs.values()];
+}
+
+async function sendFrameCommand(command, value) {
+    if (command === 'queueTitleFix') {
+        const mode = titleCorrectionMode();
+        return mode && mode === value?.mode ? fetchTitleFixes(mode, queueTitleFixSongs(value.songs)) : {};
+    }
+    const result = await sendPlayerCommand(command, value);
+    if (command !== 'queue' || !result) return result;
+    const mode = titleCorrectionMode();
+    if (!mode) return result;
+    const titleFixes = await readTitleFixes(mode, queueTitleFixSongs(result.items));
+    return { ...result, titleFixMode: mode, titleFixes };
 }
 
 // Title correction feeds only the AMLL player: the page keeps its own metadata.
 async function refreshTitleFix() {
     const request = ++titleFixRequest;
-    const mode = currentSettings.appleMusicTitleCorrection;
-    if (!currentSettings.isEnabled || !mode || mode === 'off' || !amllHost?.isConnected || nativeMode) { clearTitleFix(); return; }
+    const mode = titleCorrectionMode();
+    if (!mode) { clearTitleFix(); return; }
     const song = currentSongInfo;
-    if (!song?.appleId || song.isVideo) { clearTitleFix(); return; }
-    const appleId = String(song.appleId);
-    const key = mode + ':' + appleId;
-    let entry = titleFixMemory.get(key);
-    if (entry && entry.expires <= Date.now()) entry = undefined;
-    if (!entry) {
-        const stored = await readStoredTitleFix(mode, appleId);
-        if (request !== titleFixRequest) return;
-        entry = typeof stored === 'undefined' ? undefined : { value: stored, expires: Date.now() + TITLE_FIX_TTL };
-        if (entry) rememberTitleFix(key, entry);
-    }
-    let value = entry ? entry.value : undefined;
-    if (value === undefined) {
-        let failed = false;
-        try { value = await sendPlayerCommand('catalogMetadata', { appleId, mode }); } catch (_) { failed = true; }
-        if (request !== titleFixRequest) return;
-        // A failed request proves nothing about the song: keep the current display and retry later.
-        if (failed) { if (titleFix && titleFix.mode !== mode) clearTitleFix(); return; }
-        rememberTitleFix(key, { value: value || null, expires: Date.now() + (value ? TITLE_FIX_TTL : TITLE_FIX_MISS_TTL) });
-        if (value) storeTitleFix(mode, appleId, value);
-    }
+    const appleId = String(song?.appleId || '');
+    if (!/^\d+$/.test(appleId) || song.isVideo) { clearTitleFix(); return; }
+    const songs = [{ appleId, title: song.title, artist: song.artist }];
+    let value = (await readTitleFixes(mode, songs))[appleId];
     if (request !== titleFixRequest) return;
+    if (value === undefined) {
+        value = (await fetchTitleFixes(mode, songs))[appleId];
+    }
+    if (request !== titleFixRequest || titleCorrectionMode() !== mode || songIdentity(currentSongInfo) !== songIdentity(song)) return;
+    if (value === undefined) { if (titleFix && titleFix.mode !== mode) clearTitleFix(); return; }
     if (!value) { clearTitleFix(); return; }
-    if (!amllHost?.isConnected || nativeMode || songIdentity(currentSongInfo) !== songIdentity(song)) return;
     titleFix = { mode, appleId, name: value.name || '', artistName: value.artistName || '', albumName: value.albumName || '' };
     applyTitleFix();
 }
@@ -506,7 +590,7 @@ function mountAMLL() {
     const stylesReady = injectPlatformCSS();
     try {
         amllPlayer = globalThis.LyPlusAMLLFrame.createPlayer(frame, {
-            sendCommand: sendPlayerCommand, onClose: closePlayer, onFallback: showNativePlayer,
+            sendCommand: sendFrameCommand, onClose: closePlayer, onFallback: showNativePlayer,
             onPresentationPrepared: presentationPrepared,
             onPresentationInvalidated: revision => {
                 if (presentation?.revision === revision) commitPresentation(presentation, true);

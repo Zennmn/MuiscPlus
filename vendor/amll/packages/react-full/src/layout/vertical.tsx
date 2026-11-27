@@ -19,6 +19,9 @@ export const VerticalLayout: React.FC<
 		coverSlot?: React.ReactNode;
 		coverFrameRef?: Ref<HTMLDivElement>;
 		lyricSlot?: React.ReactNode;
+		playlistSlot?: React.ReactNode;
+		showPlaylist?: boolean;
+		sideRevealMode?: "cover" | "swap";
 		asChild?: boolean;
 		hideLyric?: boolean;
 		immerseCover?: boolean;
@@ -30,6 +33,9 @@ export const VerticalLayout: React.FC<
 	smallControlsSlot,
 	bigControlsSlot,
 	lyricSlot,
+	playlistSlot,
+	showPlaylist,
+	sideRevealMode = "cover",
 	hideLyric,
 	asChild,
 	className,
@@ -124,6 +130,8 @@ export const VerticalLayout: React.FC<
 				className,
 				!asChild && styles.verticalLayout,
 				!asChild && hideLyric && styles.hideLyric,
+				!asChild && showPlaylist && styles.showPlaylist,
+				!asChild && sideRevealMode === "swap" && styles.swapReveal,
 			)}
 			ref={rootRef}
 			{...rest}
@@ -134,6 +142,18 @@ export const VerticalLayout: React.FC<
 				<div className={styles.phonySmallCover} ref={phonySmallCoverRef} />
 				<div className={styles.smallControls}>{smallControlsSlot}</div>
 				<div className={styles.lyric}>{lyricSlot}</div>
+				{playlistSlot && (
+					<div
+						className={classNames(
+							styles.playlist,
+							showPlaylist && styles.playlistOpen,
+						)}
+						aria-hidden={!showPlaylist || undefined}
+						inert={!showPlaylist || undefined}
+					>
+						{playlistSlot}
+					</div>
+				)}
 			</div>
 			<div className={styles.noLyricLayout}>
 				{/** 用于占位，测量布局的大小用 */}

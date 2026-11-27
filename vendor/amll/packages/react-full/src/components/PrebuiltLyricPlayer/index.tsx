@@ -369,7 +369,8 @@ const PrebuiltCoreLyricPlayer: FC<{
 	bottomLine?: React.ReactNode;
 	optimizeOptions?: OptimizeLyricOptions;
 	lyricTimeOffsetMs?: number;
-}> = ({ alignPosition, alignAnchor, bottomLine, optimizeOptions, lyricTimeOffsetMs = 0 }) => {
+	disabled?: boolean;
+}> = ({ alignPosition, alignAnchor, bottomLine, optimizeOptions, lyricTimeOffsetMs = 0, disabled = false }) => {
 	const amllPlayerRef = useRef<LyricPlayerRef>(null);
 	const musicIsPlaying = useAtomValue(musicPlayingAtom);
 	const lyricLines = useAtomValue(musicLyricLinesAtom);
@@ -508,7 +509,7 @@ const PrebuiltCoreLyricPlayer: FC<{
 			}
 			ref={amllPlayerRef}
 			playing={musicIsPlaying && seekPosition === null}
-			disabled={!isLyricPageOpened}
+			disabled={!isLyricPageOpened || disabled}
 			alignPosition={alignPosition}
 			alignAnchor={alignAnchor}
 			currentTime={Math.max(0, Math.round(lyricPosition - lyricTimeOffsetMs))}
@@ -616,6 +617,8 @@ export interface PrebuiltLyricPlayerProps extends HTMLProps<HTMLDivElement> {
 	 * @default false
 	 */
 	playlistOpened?: boolean;
+	/** 播放列表打开时显示在歌词区域的宿主内容 */
+	playlistSlot?: React.ReactNode;
 	/**
 	 * 点击播放列表按钮时触发，参数为请求切换到的打开状态
 	 *
@@ -664,6 +667,7 @@ export const PrebuiltLyricPlayer: FC<PrebuiltLyricPlayerProps> = ({
 	controlThumbProps,
 	musicInfoProps,
 	playlistOpened,
+	playlistSlot,
 	onPlaylistOpenedChange,
 	playlistControls,
 	playlistButtonLabel,
@@ -748,8 +752,24 @@ export const PrebuiltLyricPlayer: FC<PrebuiltLyricPlayerProps> = ({
 		return;
 	}, [isVertical, layoutEl]);
 
+	const showPlaylist = !!playlistOpened && !!playlistSlot;
+	const hideSideView = hideLyricView && !showPlaylist;
+	const prevSideStateRef = useRef({ hideSideView, showPlaylist });
+	const sideRevealModeRef = useRef<"cover" | "swap">("cover");
+	if (
+		prevSideStateRef.current.hideSideView !== hideSideView ||
+		prevSideStateRef.current.showPlaylist !== showPlaylist
+	) {
+		if (prevSideStateRef.current.hideSideView && !hideSideView) {
+			sideRevealModeRef.current = "cover";
+		} else if (!prevSideStateRef.current.hideSideView && !hideSideView) {
+			sideRevealModeRef.current = "swap";
+		}
+		prevSideStateRef.current = { hideSideView, showPlaylist };
+	}
+	const showSmallPlaylist = showBottomControl && !hideSideView && !!playlistSlot;
 	const verticalImmerseCover =
-		hideLyricView &&
+		hideSideView &&
 		(verticalCoverLayout === VerticalCoverLayout.Auto
 			? musicCoverIsVideo && isVertical
 			: verticalCoverLayout === VerticalCoverLayout.ForceImmersive);
@@ -757,14 +777,14 @@ export const PrebuiltLyricPlayer: FC<PrebuiltLyricPlayerProps> = ({
 		<PrebuiltMusicInfo
 			className={classNames(
 				styles.smallMusicInfo,
-				hideLyricView && styles.hideLyric,
+				hideSideView && styles.hideLyric,
 			)}
-			infoProps={isVertical && !hideLyricView ? musicInfoProps : undefined}
+			infoProps={isVertical && !hideSideView ? musicInfoProps : undefined}
 			favoriteButtonSlot={favoriteButtonSlot}
 		/>
 	);
 	const showSmallFullscreen =
-		showBottomControl && !hideLyricView && !!fullscreenButtonSlot;
+		showBottomControl && !hideSideView && !!fullscreenButtonSlot;
 
 	const playlistButtonProps = {
 		checked: playlistOpened ?? false,
@@ -773,10 +793,33 @@ export const PrebuiltLyricPlayer: FC<PrebuiltLyricPlayerProps> = ({
 			playlistOpened ?? (onPlaylistClick && !onPlaylistOpenedChange ? undefined : false),
 		"aria-controls": playlistControls,
 		"aria-label": playlistButtonLabel,
+		"data-lyplus-side-view-toggle": playlistSlot ? "" : undefined,
 		onClick: onPlaylistOpenedChange
 			? () => onPlaylistOpenedChange(!playlistOpened)
 			: onPlaylistClick,
 	};
+	const playlistButton = (
+		<PrebuiltToggleIconButton
+			type={PrebuiltToggleIconButtonType.Playlist}
+			{...playlistButtonProps}
+		/>
+	);
+	const lyricsButton = (
+		<PrebuiltToggleIconButton
+			type={PrebuiltToggleIconButtonType.Lyrics}
+			checked={!hideLyricView && !showPlaylist}
+			aria-pressed={!hideLyricView && !showPlaylist}
+			data-lyplus-side-view-toggle={playlistSlot ? "" : undefined}
+			onClick={() => {
+				if (showPlaylist) {
+					setHideLyricView(false);
+					onPlaylistOpenedChange?.(false);
+				} else {
+					setHideLyricView(!hideLyricView);
+				}
+			}}
+		/>
+	);
 
 	return (
 		<LayoutGroup>
@@ -801,11 +844,13 @@ export const PrebuiltLyricPlayer: FC<PrebuiltLyricPlayerProps> = ({
 					<ControlThumb onClick={onClickControlThumb} {...controlThumbProps} />
 				}
 				smallControlsSlot={
-					showSmallFullscreen ? (
+					showSmallFullscreen || showSmallPlaylist ? (
 						<div className={styles.smallControlsRow}>
 							{smallMusicInfo}
 							<div className={styles.smallFullscreenButton}>
-								{fullscreenButtonSlot}
+								{showSmallPlaylist && lyricsButton}
+								{showSmallPlaylist && playlistButton}
+								{showSmallFullscreen && fullscreenButtonSlot}
 							</div>
 						</div>
 					) : (
@@ -844,11 +889,11 @@ export const PrebuiltLyricPlayer: FC<PrebuiltLyricPlayerProps> = ({
 					<>
 						<PrebuiltMusicInfo
 							infoProps={
-								isVertical && hideLyricView ? musicInfoProps : undefined
+								isVertical && hideSideView ? musicInfoProps : undefined
 							}
 							className={classNames(
 								styles.bigMusicInfo,
-								hideLyricView && styles.hideLyric,
+								hideSideView && styles.hideLyric,
 							)}
 							favoriteButtonSlot={favoriteButtonSlot}
 						/>
@@ -861,20 +906,13 @@ export const PrebuiltLyricPlayer: FC<PrebuiltLyricPlayerProps> = ({
 									justifyContent: "space-evenly",
 								}}
 							>
-								{hideLyricView && fullscreenButtonSlot}
-								<PrebuiltToggleIconButton
-									type={PrebuiltToggleIconButtonType.Lyrics}
-									checked={!hideLyricView}
-									onClick={() => setHideLyricView(!hideLyricView)}
-								/>
+								{hideSideView && fullscreenButtonSlot}
+								{!showSmallPlaylist && lyricsButton}
 								<PrebuiltToggleIconButton
 									type={PrebuiltToggleIconButtonType.AirPlay}
 									onClick={onAirPlayClick}
 								/>
-								<PrebuiltToggleIconButton
-									type={PrebuiltToggleIconButtonType.Playlist}
-									{...playlistButtonProps}
-								/>
+								{!showSmallPlaylist && playlistButton}
 							</div>
 						)}
 						<PrebuiltVolumeControl className={styles.bigVolumeControl} />
@@ -899,15 +937,8 @@ export const PrebuiltLyricPlayer: FC<PrebuiltLyricPlayerProps> = ({
 					showBottomControl && (
 						<>
 							{fullscreenButtonSlot}
-							<PrebuiltToggleIconButton
-								type={PrebuiltToggleIconButtonType.Playlist}
-								{...playlistButtonProps}
-							/>
-							<PrebuiltToggleIconButton
-								type={PrebuiltToggleIconButtonType.Lyrics}
-								checked={!hideLyricView}
-								onClick={() => setHideLyricView(!hideLyricView)}
-							/>
+							{playlistButton}
+							{lyricsButton}
 							<div style={{ flex: "1" }} />
 							<PrebuiltToggleIconButton
 								type={PrebuiltToggleIconButtonType.AirPlay}
@@ -923,9 +954,13 @@ export const PrebuiltLyricPlayer: FC<PrebuiltLyricPlayerProps> = ({
 						bottomLine={bottomLineSlot}
 						optimizeOptions={optimizeOptions}
 						lyricTimeOffsetMs={lyricTimeOffsetMs}
+						disabled={showPlaylist}
 					/>
 				}
-				hideLyric={hideLyricView}
+				playlistSlot={playlistSlot}
+				showPlaylist={showPlaylist}
+				sideRevealMode={sideRevealModeRef.current}
+				hideLyric={hideSideView}
 				{...rest}
 			/>
 		</LayoutGroup>

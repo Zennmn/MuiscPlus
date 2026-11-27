@@ -19,6 +19,9 @@ export const AutoLyricLayout: React.FC<
 		/** 封面容器的 ref，不受封面自身变换的影响 */
 		coverFrameRef?: Ref<HTMLDivElement>;
 		lyricSlot?: React.ReactNode;
+		playlistSlot?: React.ReactNode;
+		showPlaylist?: boolean;
+		sideRevealMode?: "cover" | "swap";
 		backgroundSlot?: React.ReactNode;
 		hideLyric?: boolean;
 		verticalImmerseCover?: boolean;
@@ -34,6 +37,9 @@ export const AutoLyricLayout: React.FC<
 	coverSlot,
 	coverFrameRef,
 	lyricSlot,
+	playlistSlot,
+	showPlaylist,
+	sideRevealMode,
 	backgroundSlot,
 	hideLyric,
 	verticalImmerseCover,
@@ -88,6 +94,9 @@ export const AutoLyricLayout: React.FC<
 					coverSlot={coverSlot}
 					coverFrameRef={coverFrameRef}
 					lyricSlot={lyricSlot}
+					playlistSlot={playlistSlot}
+					showPlaylist={showPlaylist}
+					sideRevealMode={sideRevealMode}
 					hideLyric={hideLyric}
 					immerseCover={verticalImmerseCover}
 				/>
@@ -98,6 +107,9 @@ export const AutoLyricLayout: React.FC<
 					coverSlot={coverSlot}
 					coverFrameRef={coverFrameRef}
 					lyricSlot={lyricSlot}
+					playlistSlot={playlistSlot}
+					showPlaylist={showPlaylist}
+					sideRevealMode={sideRevealMode}
 					bottomControls={horizontalBottomControls}
 					hideLyric={hideLyric}
 				/>

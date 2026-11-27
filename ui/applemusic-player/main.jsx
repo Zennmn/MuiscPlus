@@ -1,4 +1,4 @@
-import React, { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 import { createRoot } from 'react-dom/client';
 import { atom, createStore, Provider, useAtomValue } from 'jotai';
@@ -346,13 +346,73 @@ function PlayerSelect({ label, value, options, disabled = false, onChange }) {
   </div>;
 }
 
+function formatQueueDuration(seconds) {
+  const total = Math.round(Number(seconds));
+  if (!Number.isFinite(total) || total <= 0) return '';
+  const hours = Math.floor(total / 3600);
+  const minutes = Math.floor((total % 3600) / 60);
+  const secs = total % 60;
+  return hours > 0
+    ? `${hours}:${String(minutes).padStart(2, '0')}:${String(secs).padStart(2, '0')}`
+    : `${minutes}:${String(secs).padStart(2, '0')}`;
+}
+
+const QueueEqualizer = React.memo(function QueueEqualizer() {
+  const playing = useAtomValue(data.musicPlayingAtom);
+  return <span className="lyplus-amll-queue-eq" data-playing={playing ? 'true' : 'false'} aria-hidden="true"><i /><i /><i /></span>;
+});
+
+function revealCurrentQueueItem(scroll, behavior = 'instant', keepNearAnchor = false) {
+  if (!scroll) return;
+  const item = scroll.querySelector('li[aria-current="true"]');
+  const maxTop = Math.max(0, scroll.scrollHeight - scroll.clientHeight);
+  const anchor = item ? Math.min(maxTop, Math.max(0, item.offsetTop - scroll.clientHeight * .08)) : scroll.scrollTop;
+  const top = keepNearAnchor && Math.abs(scroll.scrollTop - anchor) <= 8 ? scroll.scrollTop : anchor;
+  scroll.scrollTo({ top, behavior });
+}
+
+function visibleQueueRows(scroll) {
+  const viewport = scroll.getBoundingClientRect();
+  const rows = [];
+  for (const row of scroll.querySelectorAll('.lyplus-amll-queue > li[data-row-key]')) {
+    const bounds = row.getBoundingClientRect();
+    if (bounds.bottom > viewport.top && bounds.top < viewport.bottom) {
+      rows.push({ row, top: bounds.top - viewport.top });
+    }
+  }
+  return rows;
+}
+
+function animateQueueRows(scroll, beforeRects) {
+  const rows = visibleQueueRows(scroll).filter(({ row }) => row.getAttribute('aria-current') !== 'true').slice(0, 14);
+  const easing = 'cubic-bezier(0.22, 1, 0.36, 1)';
+  const animations = [];
+  let enterIndex = 0;
+  for (const { row, top } of rows) {
+    const beforeTop = beforeRects.get(row.dataset.rowKey);
+    const dy = beforeTop === undefined ? null : beforeTop - top;
+    if (dy !== null && Math.abs(dy) < 1) continue;
+    if (dy !== null && Math.abs(dy) <= 320) {
+      animations.push(row.animate([
+        { transform: `translateY(${dy}px)` }, { transform: 'translateY(0)' },
+      ], { duration: 280, easing }));
+    } else {
+      animations.push(row.animate([
+        { opacity: 0.25, transform: 'translateY(6px) scale(0.988)' },
+        { opacity: 1, transform: 'translateY(0) scale(1)' },
+      ], { duration: 240, delay: Math.min(enterIndex++, 10) * 8, easing, fill: 'backwards' }));
+    }
+  }
+  return animations;
+}
+
 export function createPlayer(host, options = {}) {
   const store = createStore();
   const viewAtom = atom({
     status: 'loading', menu: false, toast: '', displayMode: 'none', providers: [], offset: 0,
     backgroundRenderer: 'mesh', coverSongId: '', coverVideoEnabled: false, lightweight: false,
     translating: false, connected: false, queueOpen: false, queueLoading: false, queueError: false,
-    queue: { position: 0, items: [], canSelect: false }, queuePlayingIndex: null, displayFeedback: {},
+    queue: { position: 0, items: [], canSelect: false }, queueMotion: null, queuePlayingIndex: null, displayFeedback: {},
     isFavorited: null, canFavorite: false, favoriteBusy: false,
     presentation: 'compact', targetExpanded: false, fullMounted: false,
   });
@@ -376,13 +436,18 @@ export function createPlayer(host, options = {}) {
   let downloadTimer;
   let localLyricsBusy = false;
   let queueRequest = 0;
+  let queueOpening = false;
   let queueSelecting = false;
+  let cancelQueueAnimations;
   let lastQueueRevision;
   let panelTrigger = null;
   let favoriteRequest = 0;
   const coverRef = { current: null };
   const coverVideoControllerRef = { current: null };
   const playerRootRef = { current: null };
+  const queueScrollRef = { current: null };
+  const reducedQueueMotion = matchMedia('(prefers-reduced-motion: reduce)');
+  const supportsQueueAnimation = typeof Element.prototype.animate === 'function';
   const revokeCoverVideo = () => {
     coverVideoControllerRef.current?.disable();
     if (!destroyed) patchView({ coverVideoEnabled: false });
@@ -522,6 +587,7 @@ export function createPlayer(host, options = {}) {
   const songIdentity = info => info?.appleId || `${info?.title || ''}-${info?.artist || ''}-${info?.album || ''}`;
   const closePanels = (restoreFocus = true) => {
     queueRequest++;
+    queueOpening = false;
     const target = panelTrigger;
     panelTrigger = null;
     patchView({ menu: false, queueOpen: false, queueLoading: false, queueError: false });
@@ -538,9 +604,25 @@ export function createPlayer(host, options = {}) {
     const current = store.get(viewAtom);
     if (current.menu) { closePanels(); return; }
     queueRequest++;
+    queueOpening = false;
     rememberPanelTrigger();
     patchView({ menu: true, queueOpen: false, queueLoading: false, queueError: false });
   };
+  async function refreshQueueTitleFixes(queue, request) {
+    const mode = queue.titleFixMode;
+    if (!mode || mode !== settings.appleMusicTitleCorrection) return;
+    const songs = queue.items
+      .filter(item => item.appleId && !Object.hasOwn(queue.titleFixes, item.appleId))
+      .map(({ appleId, title, artist }) => ({ appleId, title, artist }));
+    if (!songs.length) return;
+    try {
+      const corrections = await options.sendCommand?.('queueTitleFix', { mode, songs });
+      if (destroyed || request !== queueRequest || store.get(viewAtom).queue !== queue || mode !== settings.appleMusicTitleCorrection) return;
+      if (corrections && Object.keys(corrections).length) {
+        patchView({ queue: { ...queue, titleFixes: { ...queue.titleFixes, ...corrections } } });
+      }
+    } catch (_) { /* Catalog metadata is optional for queue playback. */ }
+  }
   async function refreshQueue() {
     const current = store.get(viewAtom);
     if (destroyed || !current.queueOpen) return;
@@ -551,15 +633,36 @@ export function createPlayer(host, options = {}) {
       const result = await options.sendCommand?.('queue');
       if (destroyed || request !== queueRequest || !store.get(viewAtom).queueOpen || songIdentity(song) !== requestedSong) return;
       if (!result || !Array.isArray(result.items)) throw new Error('Invalid queue response');
-      patchView({
-        queue: { ...result, position: Number(result.position) || 0, canSelect: result.canSelect === true },
-        queueLoading: false,
-        queueError: false,
-      });
+      const items = result.items;
+      const queue = {
+        ...result, items, position: Number(result.position) || 0, canSelect: result.canSelect === true,
+        titleFixes: result.titleFixMode === settings.appleMusicTitleCorrection ? result.titleFixes || {} : {},
+      };
+      const view = store.get(viewAtom);
+      const previous = view.queue;
+      const initial = queueOpening || !previous.items.length;
+      const reordered = !initial && (items.length !== previous.items.length ||
+        items.some((item, index) => item.id !== previous.items[index].id || item.index !== previous.items[index].index));
+      const positionChanged = queue.position !== previous.position;
+      const patch = { queue, queueLoading: false, queueError: false };
+      if (initial || positionChanged || reordered) {
+        const scroll = queueScrollRef.current;
+        // Read the on-screen positions while the previous animations are still active.
+        const beforeRects = reordered && scroll && supportsQueueAnimation && !view.lightweight && !reducedQueueMotion.matches
+          ? new Map(visibleQueueRows(scroll).map(({ row, top }) => [row.dataset.rowKey, top]))
+          : null;
+        patch.queueMotion = { initial, positionChanged, reordered, beforeRects };
+      }
+      // Commit the reorder before the previous animation advances past the sampled frame.
+      if (patch.queueMotion?.beforeRects) flushSync(() => patchView(patch));
+      else patchView(patch);
+      refreshQueueTitleFixes(queue, request);
     } catch (_) {
       if (!destroyed && request === queueRequest && store.get(viewAtom).queueOpen && songIdentity(song) === requestedSong) {
         patchView({ queueLoading: false, queueError: true });
       }
+    } finally {
+      if (request === queueRequest) queueOpening = false;
     }
   }
   async function playQueueItem(item) {
@@ -582,11 +685,21 @@ export function createPlayer(host, options = {}) {
       if (!destroyed) { patchView({ queuePlayingIndex: null }); refreshQueue(); }
     }
   }
-  function toggleQueue() {
+  function openQueue() {
     const current = store.get(viewAtom);
-    if (current.queueOpen) { closePanels(); return; }
+    if (current.queueOpen) return;
     rememberPanelTrigger();
-    patchView({ menu: false, queueOpen: true, queue: { position: 0, items: [], canSelect: false }, queueLoading: true, queueError: false });
+    const expectedSong = song.appleId || null;
+    const keepCached = current.queue?.songId === expectedSong && Array.isArray(current.queue?.items) && current.queue.items.length > 0;
+    queueOpening = true;
+    patchView({
+      menu: false,
+      queueOpen: true,
+      queue: keepCached ? current.queue : { position: 0, items: [], canSelect: false },
+      queueMotion: null,
+      queueLoading: true,
+      queueError: false,
+    });
     refreshQueue();
   }
   const toast = (message) => {
@@ -784,7 +897,13 @@ export function createPlayer(host, options = {}) {
   }, () => toast(label('playerFontLoadFailed', 'Unable to load font; import it again in Settings')));
 
   function applySettings(next) {
+    const previousTitleFixMode = settings.appleMusicTitleCorrection;
     settings = { ...settings, ...next };
+    if (previousTitleFixMode !== settings.appleMusicTitleCorrection) {
+      const view = store.get(viewAtom);
+      if (view.queue.titleFixes) patchView({ queue: { ...view.queue, titleFixes: {} } });
+      if (view.queueOpen) refreshQueue();
+    }
     if (settings.lightweight) coverVideoControllerRef.current?.disable();
     const fontFamily = playerFontFamily(settings.appleMusicPlayerFont);
     fontLoader.update(settings.appleMusicPlayerFontFile, fontFamily);
@@ -919,6 +1038,7 @@ export function createPlayer(host, options = {}) {
       }
     }
     song = info;
+    if (!songChanged && lastArgs) lastArgs[1] = { ...lastArgs[1], ...info };
     patchView({ coverSongId: String(info.appleId || '') });
     store.set(data.musicIdAtom, String(key));
     store.set(data.musicNameAtom, info.title || 'Apple Music');
@@ -930,10 +1050,7 @@ export function createPlayer(host, options = {}) {
     if (songChanged) {
       invalidatePresentation();
     }
-    if (songChanged && store.get(viewAtom).queueOpen) {
-      patchView({ queue: { position: 0, items: [], canSelect: false }, queueLoading: true, queueError: false });
-      refreshQueue();
-    }
+    if (songChanged && store.get(viewAtom).queueOpen) refreshQueue();
   }
 
   function displayLyrics(...args) {
@@ -988,16 +1105,79 @@ export function createPlayer(host, options = {}) {
     const importSong = useRef(null);
     const panelRef = useRef(null);
     const closeButtonRef = useRef(null);
-    const panelOpen = view.menu || view.queueOpen;
-    const panelType = view.menu ? 'menu' : view.queueOpen ? 'queue' : null;
-    const [retainedPanel, setRetainedPanel] = useState(null);
-    const visiblePanel = panelType || retainedPanel;
+    const appliedQueueMotion = useRef(null);
+    const panelOpen = view.menu;
+    const [retainedMenu, setRetainedMenu] = useState(false);
+    const visibleMenu = panelOpen || retainedMenu;
     useLayoutEffect(() => {
-      if (panelType) { setRetainedPanel(panelType); return; }
-      if (!retainedPanel) return;
-      const timer = setTimeout(() => setRetainedPanel(null), 200);
+      if (panelOpen) { setRetainedMenu(true); return; }
+      if (!retainedMenu) return;
+      const timer = setTimeout(() => setRetainedMenu(false), 200);
       return () => clearTimeout(timer);
-    }, [panelType, retainedPanel]);
+    }, [panelOpen, retainedMenu]);
+    const [retainedQueue, setRetainedQueue] = useState(false);
+    const visibleQueue = view.queueOpen || retainedQueue;
+    useLayoutEffect(() => {
+      if (view.queueOpen) { setRetainedQueue(true); return; }
+      if (!retainedQueue) return;
+      const timer = setTimeout(() => setRetainedQueue(false), 300);
+      return () => clearTimeout(timer);
+    }, [view.queueOpen, retainedQueue]);
+    const mountQueueScroll = useCallback(scroll => {
+      const viewport = scroll?.parentElement;
+      if (!viewport) return;
+      queueScrollRef.current = scroll;
+      const updateEdges = () => {
+        viewport.dataset.clipStart = scroll.scrollTop > 1;
+        viewport.dataset.clipEnd = scroll.scrollHeight - scroll.clientHeight - scroll.scrollTop > 1;
+      };
+      const observer = new ResizeObserver(updateEdges);
+      observer.observe(scroll);
+      observer.observe(scroll.firstElementChild);
+      scroll.addEventListener('scroll', updateEdges, { passive: true });
+      revealCurrentQueueItem(scroll);
+      updateEdges();
+      return () => {
+        scroll.removeEventListener('scroll', updateEdges);
+        observer.disconnect();
+        cancelQueueAnimations?.();
+        queueScrollRef.current = null;
+      };
+    }, []);
+    useLayoutEffect(() => {
+      const scroll = queueScrollRef.current;
+      const motion = view.queueMotion;
+      if (!view.queueOpen || !scroll) return;
+      if (motion && appliedQueueMotion.current === motion) return;
+      appliedQueueMotion.current = motion;
+      const reduce = view.lightweight || reducedQueueMotion.matches;
+      if (!motion || motion.initial) {
+        revealCurrentQueueItem(scroll, 'instant');
+        return;
+      }
+      if (!motion.reordered) {
+        revealCurrentQueueItem(scroll, reduce ? 'instant' : 'smooth');
+        return;
+      }
+      // Freeze the scroll before measuring the new viewport, including after a smooth seek.
+      revealCurrentQueueItem(scroll, 'instant', !motion.positionChanged);
+      if (reduce || !motion.beforeRects) return;
+      const animations = animateQueueRows(scroll, motion.beforeRects);
+      if (!animations.length) return;
+      const cleanup = () => {
+        if (cancelQueueAnimations !== cleanup) return;
+        cancelQueueAnimations = undefined;
+        reducedQueueMotion.removeEventListener?.('change', onPreferenceChange);
+        for (const animation of animations) {
+          if (animation.playState !== 'finished' && animation.playState !== 'idle') animation.cancel();
+        }
+      };
+      const onPreferenceChange = () => { if (reducedQueueMotion.matches) cleanup(); };
+      reducedQueueMotion.addEventListener?.('change', onPreferenceChange);
+      cancelQueueAnimations = cleanup;
+      Promise.allSettled(animations.map(animation => animation.finished)).then(cleanup);
+      return cleanup;
+    }, [view.queueOpen, view.queueMotion, view.lightweight]);
     useLayoutEffect(() => {
       const player = playerRootRef.current;
       if (!player || !view.targetExpanded) return;
@@ -1021,10 +1201,10 @@ export function createPlayer(host, options = {}) {
       const handlePlaybackKey = event => {
         if ((event.code !== 'Space' && event.key !== ' ') || event.defaultPrevented || event.isComposing || event.keyCode === 229 || event.ctrlKey || event.metaKey || event.altKey || event.shiftKey) return;
         const view = store.get(viewAtom);
-        if (document.hidden || !store.get(config.isLyricPageOpenedAtom) || !view.connected || view.menu || view.queueOpen) return;
+        if (document.hidden || !store.get(config.isLyricPageOpenedAtom) || !view.connected || view.menu) return;
         const target = event.target;
         // Main player buttons share Space for playback; form controls keep their own keys.
-        if (target?.isContentEditable || target?.closest?.('input, textarea, select, a[href], summary, [contenteditable]:not([contenteditable="false"]), [role="textbox"], [role="combobox"], [role="listbox"], [role="slider"]')) return;
+        if (target?.isContentEditable || target?.closest?.('input, textarea, select, a[href], summary, [contenteditable]:not([contenteditable="false"]), [role="textbox"], [role="combobox"], [role="listbox"], [role="slider"], [data-lyplus-side-view-toggle], .lyplus-amll-queue-view')) return;
         event.preventDefault();
         event.stopImmediatePropagation();
         if (!event.repeat) command('playPause');
@@ -1048,15 +1228,15 @@ export function createPlayer(host, options = {}) {
       return () => { active = false; clearTimeout(timer); window.removeEventListener('resize', resize); };
     }, []);
     useEffect(() => {
-      if (!panelOpen) return;
+      if (!panelOpen && !view.queueOpen) return;
       const handlePanelKey = event => {
         if (event.isComposing || event.keyCode === 229) return;
         if (event.key === 'Escape') {
-          if (panelRef.current?.querySelector('.lyplus-amll-select[data-open="true"]')) return;
+          if (panelOpen && panelRef.current?.querySelector('.lyplus-amll-select[data-open="true"]')) return;
           event.preventDefault();
           event.stopImmediatePropagation();
           closePanels();
-        } else if (event.key === 'Tab') {
+        } else if (panelOpen && event.key === 'Tab') {
           const targets = [...(panelRef.current?.querySelectorAll('button:not(:disabled), input:not(:disabled), select:not(:disabled), summary, [tabindex="0"]') || [])].filter(element => element.getClientRects().length);
           const first = targets[0], last = targets[targets.length - 1];
           if (!first) { event.preventDefault(); panelRef.current?.focus(); return; }
@@ -1066,12 +1246,9 @@ export function createPlayer(host, options = {}) {
         }
       };
       document.addEventListener('keydown', handlePanelKey, true);
-      closeButtonRef.current?.focus({ preventScroll: true });
+      if (panelOpen) closeButtonRef.current?.focus({ preventScroll: true });
       return () => document.removeEventListener('keydown', handlePanelKey, true);
-    }, [view.menu, view.queueOpen]);
-    useEffect(() => {
-      if (view.queueOpen && !view.queueLoading) panelRef.current?.querySelector('li[aria-current]')?.scrollIntoView({ block: 'nearest' });
-    }, [view.queueOpen, view.queueLoading, view.queue]);
+    }, [panelOpen, view.queueOpen]);
     const toggleFullscreen = async () => {
       patchView({ fullscreenBusy: true });
       try {
@@ -1115,17 +1292,59 @@ export function createPlayer(host, options = {}) {
     };
     if (['translate', 'both'].includes(view.displayMode)) addSecondaryStatus('translation', view.translating ? 'loading' : displayFeedback.translation);
     if (['romanize', 'both'].includes(view.displayMode)) addSecondaryStatus('romanization', displayFeedback.romanization);
+    const queueTitle = label('playerQueue', 'Up next');
+    const hasQueueItems = view.queue.items.length > 0;
+    const queuePanel = <section id={PLAYER_QUEUE_PANEL_ID} className="lyplus-amll-queue-view" aria-labelledby={`${PLAYER_QUEUE_PANEL_ID}-heading`}>
+      <h2 id={`${PLAYER_QUEUE_PANEL_ID}-heading`} className="lyplus-amll-queue-heading">{queueTitle}</h2>
+      <div className="lyplus-amll-queue-viewport">
+        <div className="lyplus-amll-queue-scroll" ref={visibleQueue ? mountQueueScroll : undefined}>
+          <div>
+            <ol className="lyplus-amll-queue" aria-busy={(view.queueLoading && !hasQueueItems) || view.queuePlayingIndex !== null}>{visibleQueue && view.queue.items.map(item => {
+              const isCurrent = item.index === view.queue.position;
+              const isSwitching = view.queuePlayingIndex === item.index;
+              const durationText = formatQueueDuration(item.duration);
+              const corrected = view.queue.titleFixes?.[item.appleId];
+              const title = corrected?.name || item.title;
+              const artist = corrected?.artistName || item.artist;
+              return <li key={item.rowKey} data-row-key={item.rowKey} aria-current={isCurrent ? 'true' : undefined} data-played={item.index < view.queue.position ? 'true' : undefined}>
+                <button type="button" className="lyplus-amll-queue-item" disabled={!view.queue.canSelect || !item.id || view.queuePlayingIndex !== null || (view.queueLoading && !hasQueueItems)} onClick={() => playQueueItem(item)}>
+                  <span className="lyplus-amll-queue-cover" aria-hidden="true">♫{item.artwork && <img src={item.artwork} alt="" loading="lazy" onError={event => { event.currentTarget.style.visibility = 'hidden'; }} />}
+                    <span className="lyplus-amll-queue-cover-overlay" data-switching={isSwitching ? 'true' : undefined}>
+                      {isSwitching ? <span className="lyplus-amll-queue-busy" /> : isCurrent ? <QueueEqualizer /> : <PlayIcon />}
+                    </span>
+                  </span>
+                  <span className="lyplus-amll-queue-info"><strong title={title}>{title}</strong>{artist && <small title={artist}>{artist}</small>}</span>
+                  {durationText && <span className="lyplus-amll-queue-duration" aria-hidden="true">{durationText}</span>}
+                  {isCurrent && <span className="lyplus-amll-sr-only">{label('playerQueueCurrent', 'Current song')}</span>}
+                </button>
+              </li>;
+            })}</ol>
+            {!view.queueLoading && !view.queueError && hasQueueItems && !view.queue.canSelect && <p role="status">{label('playerQueueControlUnavailable', 'Apple Music cannot switch queue items right now')}</p>}
+            {view.queuePlayingIndex !== null && <p role="status">{label('playerQueuePlaying', 'Switching song…')}</p>}
+            {view.queueLoading && !hasQueueItems && <p role="status">{label('playerQueueLoading', 'Refreshing queue…')}</p>}
+            {view.queueError && <div className="lyplus-amll-feedback" role="alert"><span>{label('playerQueueLoadFailed', 'Unable to load the queue')}</span><button type="button" onClick={refreshQueue}>{label('playerQueueRetry', 'Retry')}</button></div>}
+            {!view.queueLoading && !view.queueError && !hasQueueItems && <p>{label('playerQueueEmpty', 'The queue is empty')}</p>}
+          </div>
+        </div>
+      </div>
+    </section>;
     const fullPlayer = view.fullMounted && <div ref={playerRootRef} tabIndex={-1} className={`lyplus-amll-player${isEmpty ? ' lyplus-amll-no-timed-lyrics' : ''}`}
       onPointerDownCapture={event => { delete event.currentTarget.dataset.keyboardFocus; }}
       onKeyDownCapture={event => { if (event.key === 'Tab') event.currentTarget.dataset.keyboardFocus = 'true'; }}
+      onClickCapture={event => {
+        if (event.detail > 0 && event.target.closest?.('[data-lyplus-side-view-toggle]')) {
+          event.currentTarget.focus({ preventScroll: true });
+        }
+      }}
       style={{ '--lyplus-player-font': view.fontFamily || undefined }} data-custom-font={view.fontFamily ? 'true' : undefined}>
       <PrebuiltLyricPlayer
         className="lyplus-amll-layout"
         lyricTimeOffsetMs={view.offset}
         playlistOpened={!!view.queueOpen}
-        onPlaylistOpenedChange={opened => opened ? toggleQueue() : closePanels()}
-        playlistControls={visiblePanel === 'queue' ? PLAYER_QUEUE_PANEL_ID : undefined}
-        playlistButtonLabel={label('playerQueue', 'Up next')}
+        playlistSlot={queuePanel}
+        onPlaylistOpenedChange={opened => opened ? openQueue() : closePanels(false)}
+        playlistControls={view.queueOpen ? PLAYER_QUEUE_PANEL_ID : undefined}
+        playlistButtonLabel={queueTitle}
         coverProps={{
           ref: coverRef,
           className: 'lyplus-amll-cover',
@@ -1156,14 +1375,14 @@ export function createPlayer(host, options = {}) {
       <input type="file" hidden ref={importInput} accept=".ttml,.xml,application/ttml+xml,application/xml,text/xml" aria-label={label('playerImportTTML', 'Import TTML')}
         onChange={event => { const file = event.target.files?.[0]; event.target.value = ''; importTTML(file, importSong.current); }} />
       {!view.connected && <div className="lyplus-amll-connection" role="status">{label('playerConnecting', 'Connecting to Apple Music…')}</div>}
-      {isEmpty && !hideLyrics && <div className="lyplus-amll-empty" role="status">
+      {isEmpty && !hideLyrics && <div className="lyplus-amll-empty" role="status" data-hidden={view.queueOpen ? 'true' : undefined} aria-hidden={view.queueOpen || undefined} inert={view.queueOpen || undefined}>
         {view.status === 'plain' ? <div className="lyplus-amll-plain">{view.plain?.map((line, index) => <p key={index} dir="auto">{line.text}{line.translation && <small>{line.translation}</small>}{line.romanization && <small>{line.romanization}</small>}</p>)}</div>
           : <div><span className="lyplus-amll-empty-icon">♫</span><p>{view.status === 'loading' ? label('playerLoadingLyrics', 'Loading lyrics…') : view.status === 'error' ? label('playerNotFoundError', 'Unable to load lyrics') : label('playerSongNotFound', 'No lyrics available')}</p></div>}
       </div>}
-      {visiblePanel && <div key={visiblePanel} className="lyplus-amll-panel-layer" data-state={panelOpen ? 'open' : 'closing'} inert={!panelOpen} aria-hidden={!panelOpen || undefined}
-        onAnimationEnd={event => { if (!panelOpen && event.target === event.currentTarget) setRetainedPanel(null); }}
+      {visibleMenu && <div className="lyplus-amll-panel-layer" data-state={panelOpen ? 'open' : 'closing'} inert={!panelOpen} aria-hidden={!panelOpen || undefined}
+        onAnimationEnd={event => { if (!panelOpen && event.target === event.currentTarget) setRetainedMenu(false); }}
         onClick={event => { if (panelOpen && event.target === event.currentTarget) closePanels(); }}>
-      {visiblePanel === 'menu' && <div className="lyplus-amll-settings" ref={panelRef} tabIndex="-1" role="dialog" aria-modal={panelOpen || undefined} aria-label={label('playerSettings', 'Lyrics settings')}>
+      <div className="lyplus-amll-settings" ref={panelRef} tabIndex="-1" role="dialog" aria-modal={panelOpen || undefined} aria-label={label('playerSettings', 'Lyrics settings')}>
         <div className="lyplus-amll-settings-heading"><strong>{label('playerSettings', 'Lyrics settings')}</strong><button ref={closeButtonRef} type="button" aria-label={label('playerClose', 'Close')} onClick={() => closePanels()}>{closeIcon}</button></div>
         <div className="lyplus-amll-panel-body">
         <div className="lyplus-amll-settings-fields">
@@ -1226,25 +1445,7 @@ export function createPlayer(host, options = {}) {
           </div>
         </details>
         </div>
-      </div>}
-      {visiblePanel === 'queue' && <div id={PLAYER_QUEUE_PANEL_ID} className="lyplus-amll-settings" ref={panelRef} tabIndex="-1" role="dialog" aria-modal={panelOpen || undefined} aria-label={label('playerQueue', 'Up next')} aria-busy={!!view.queueLoading || view.queuePlayingIndex !== null}>
-        <div className="lyplus-amll-settings-heading"><strong>{label('playerQueue', 'Up next')}</strong><button ref={closeButtonRef} type="button" aria-label={label('playerClose', 'Close')} onClick={() => closePanels()}>{closeIcon}</button></div>
-        <div className="lyplus-amll-panel-body">
-        <ol className="lyplus-amll-queue">{(view.queue?.items || []).map(item => <li key={`${item.index}-${item.id}`} aria-current={item.index === view.queue?.position ? 'true' : undefined}>
-          <button type="button" className="lyplus-amll-queue-item" disabled={!view.queue.canSelect || !item.id || view.queueLoading || view.queuePlayingIndex !== null} onClick={() => playQueueItem(item)}>
-            <span className="lyplus-amll-queue-cover" aria-hidden="true">♫{item.artwork && <img src={item.artwork} alt="" loading="lazy" onError={event => { event.currentTarget.style.visibility = 'hidden'; }} />}</span>
-            <span className="lyplus-amll-queue-info"><strong title={item.title}>{item.title}</strong>{item.artist && <small title={item.artist}>{item.artist}</small>}</span>
-            <span className="lyplus-amll-queue-marker" aria-hidden="true">{view.queuePlayingIndex === item.index ? '…' : item.index === view.queue.position ? <PlayIcon /> : item.index + 1}</span>
-            {item.index === view.queue.position && <span className="lyplus-amll-sr-only">{label('playerQueueCurrent', 'Current song')}</span>}
-          </button>
-        </li>)}</ol>
-        {!view.queueLoading && !view.queueError && !!view.queue?.items.length && !view.queue.canSelect && <p role="status">{label('playerQueueControlUnavailable', 'Apple Music cannot switch queue items right now')}</p>}
-        {view.queuePlayingIndex !== null && <p role="status">{label('playerQueuePlaying', 'Switching song…')}</p>}
-        {view.queueLoading && <p role="status">{label('playerQueueLoading', 'Refreshing queue…')}</p>}
-        {view.queueError && <div className="lyplus-amll-feedback" role="alert"><span>{label('playerQueueLoadFailed', 'Unable to load the queue')}</span><button type="button" onClick={refreshQueue}>{label('playerQueueRetry', 'Retry')}</button></div>}
-        {!view.queueLoading && !view.queueError && !(view.queue?.items || []).length && <p>{label('playerQueueEmpty', 'The queue is empty')}</p>}
-        </div>
-      </div>}
+      </div>
       </div>}
       {view.toast && <div className="lyplus-amll-toast" role="status">{view.toast}</div>}
     </div>;

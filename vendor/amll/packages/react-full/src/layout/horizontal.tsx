@@ -17,6 +17,9 @@ export const HorizontalLayout: React.FC<
 		coverFrameRef?: Ref<HTMLDivElement>;
 		controlsSlot?: React.ReactNode;
 		lyricSlot?: React.ReactNode;
+		playlistSlot?: React.ReactNode;
+		showPlaylist?: boolean;
+		sideRevealMode?: "cover" | "swap";
 		backgroundSlot?: React.ReactNode;
 		bottomControls?: React.ReactNode;
 		hideLyric?: boolean;
@@ -28,6 +31,9 @@ export const HorizontalLayout: React.FC<
 	coverFrameRef,
 	controlsSlot,
 	lyricSlot,
+	playlistSlot,
+	showPlaylist,
+	sideRevealMode = "cover",
 	bottomControls,
 	hideLyric,
 	className,
@@ -41,6 +47,8 @@ export const HorizontalLayout: React.FC<
 				className,
 				!asChild && styles.horizontalLayout,
 				!asChild && hideLyric && styles.hideLyric,
+				!asChild && showPlaylist && styles.showPlaylist,
+				!asChild && sideRevealMode === "swap" && styles.swapReveal,
 			)}
 			{...rest}
 		>
@@ -63,6 +71,18 @@ export const HorizontalLayout: React.FC<
 				{controlsSlot}
 			</motion.div>
 			<div className={styles.lyric}>{lyricSlot}</div>
+			{playlistSlot && (
+				<div
+					className={classnames(
+						styles.playlist,
+						showPlaylist && styles.playlistOpen,
+					)}
+					aria-hidden={!showPlaylist || undefined}
+					inert={!showPlaylist || undefined}
+				>
+					{playlistSlot}
+				</div>
+			)}
 			<div className={styles.bottomControls}>{bottomControls}</div>
 		</div>
 	);

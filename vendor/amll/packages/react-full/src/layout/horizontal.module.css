@@ -66,7 +66,11 @@
 	min-height: 0;
 	width: 100%;
 	height: 100%;
-	transition: opacity 0.5s 0.25s cubic-bezier(0.5, 0, 0.5, 1);
+	opacity: 1;
+	transform: translateY(0) scale(1);
+	transition:
+		opacity 0.45s 0.22s cubic-bezier(0.22, 1, 0.36, 1),
+		transform 0.45s 0.22s cubic-bezier(0.22, 1, 0.36, 1);
 	padding-right: 15%;
 
 	mask-image: linear-gradient(transparent, black 5%, black 95%, transparent);
@@ -79,7 +83,45 @@
 	}
 }
 
+.playlist {
+	box-sizing: border-box;
+	grid-column: player-side;
+	grid-row: cover / buttom-controls;
+	min-width: 0;
+	height: 0;
+	min-height: 100%;
+	width: 100%;
+	padding-right: 15%;
+	mix-blend-mode: normal;
+	z-index: 1;
+	opacity: 0;
+	transform: translateY(16px) scale(0.985);
+	pointer-events: none;
+	visibility: hidden;
+	transition:
+		opacity 0.22s cubic-bezier(0.4, 0, 1, 1),
+		transform 0.26s cubic-bezier(0.4, 0, 1, 1),
+		visibility 0s linear 0.26s;
+
+	@media screen and (max-width: 1600px), (max-height: 1000px) {
+		padding-right: 8%;
+	}
+}
+
+.playlist.playlistOpen {
+	opacity: 1;
+	transform: translateY(0) scale(1);
+	pointer-events: auto;
+	visibility: visible;
+	transition:
+		opacity 0.38s 0.18s cubic-bezier(0.22, 1, 0.36, 1),
+		transform 0.44s 0.16s cubic-bezier(0.22, 1, 0.36, 1),
+		visibility 0s linear 0s;
+}
+
 .bottomControls {
+	position: relative;
+	z-index: 3;
 	grid-column: 1 / 4;
 	grid-row: buttom-controls;
 	mix-blend-mode: plus-lighter;
@@ -123,14 +165,40 @@
 		left: 0%;
 	}
 
+	&.swapReveal {
+		.lyric {
+			transition:
+				opacity 0.34s 0.08s cubic-bezier(0.22, 1, 0.36, 1),
+				transform 0.38s 0.06s cubic-bezier(0.22, 1, 0.36, 1);
+		}
+
+		.playlist.playlistOpen {
+			transition:
+				opacity 0.36s 0.07s cubic-bezier(0.22, 1, 0.36, 1),
+				transform 0.42s 0.05s cubic-bezier(0.22, 1, 0.36, 1),
+				visibility 0s linear 0s;
+		}
+	}
+
+	&.showPlaylist {
+		.lyric {
+			opacity: 0;
+			transform: translateY(-10px) scale(0.985);
+			pointer-events: none;
+			transition:
+				opacity 0.2s cubic-bezier(0.4, 0, 1, 1),
+				transform 0.26s cubic-bezier(0.22, 1, 0.36, 1);
+		}
+	}
+
 	&.hideLyric {
 		/* percentage(calc((1 - var(--info-size-fract) / (var(--info-size-fract) + var(--player-size-fract))) / 2)) */
 		/* left: var(--hide-lyric-left); */
 
 		.lyric {
 			transition:
-				opacity 0.25s cubic-bezier(0.5, 0, 0.5, 1),
-				transform 0.5s cubic-bezier(0.5, 0, 0.5, 1);
+				opacity 0.24s cubic-bezier(0.4, 0, 1, 1),
+				transform 0.45s cubic-bezier(0.5, 0, 0.5, 1);
 			opacity: 0;
 			pointer-events: none;
 		}
@@ -139,6 +207,21 @@
 		.cover,
 		.controls {
 			left: var(--hide-lyric-left);
+		}
+	}
+
+	@media (prefers-reduced-motion: reduce) {
+		.lyric,
+		.playlist,
+		.playlist.playlistOpen,
+		&.swapReveal .lyric,
+		&.swapReveal .playlist.playlistOpen,
+		&.showPlaylist .lyric,
+		&.hideLyric .lyric {
+			transform: none;
+			transition:
+				opacity 120ms ease,
+				visibility 0s linear 0s;
 		}
 	}
 
