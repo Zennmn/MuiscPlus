@@ -44,7 +44,7 @@ export class WebMaskAnimator implements LineMaskAnimator {
 		const frames = effect?.getKeyframes() ?? [];
 		// The gradient is centered in an image of width 2 * maskBox + fadeWidth.
 		const gradientCenter =
-			word.width + word.padding * 2 + (word.height * this.context.wordFadeWidth) / 2;
+			word.maskWidth + (word.height * this.context.wordFadeWidth) / 2;
 		const duration = Math.max(this.totalFadeDuration, 1);
 		return positions.map((x) => {
 			if (!Number.isFinite(x)) return undefined;
@@ -141,7 +141,7 @@ export class WebMaskAnimator implements LineMaskAnimator {
 		fadeWidth: number,
 	): void {
 		const [maskImage, totalAspect] = generateFadeGradient(
-			fadeWidth / (word.width + word.padding * 2),
+			fadeWidth / word.maskWidth,
 		);
 
 		Object.assign(wordEl.style, {
@@ -161,12 +161,11 @@ export class WebMaskAnimator implements LineMaskAnimator {
 	): Keyframe[] {
 		// 计算目标单词的前置累加宽度与有效位移边界
 		const widthBeforeSelf =
-			this.words.slice(0, targetIndex).reduce((a, b) => a + b.width, 0) +
-			(this.words[0] ? fadeWidth : 0);
+			this.words.slice(0, targetIndex).reduce((a, b) => a + b.width, 0);
 
-		const minOffset = -(targetWord.width + targetWord.padding * 2 + fadeWidth);
+		const minOffset = -(targetWord.maskWidth + fadeWidth);
 		const initialPos =
-			-widthBeforeSelf - targetWord.width - targetWord.padding - fadeWidth;
+			targetWord.textLeft - targetWord.maskWidth - widthBeforeSelf - 2 * fadeWidth;
 
 		const config: KeyframeConfig = { minOffset, fadeWidth };
 		const cursor: KeyframeTimelineCursor = {
@@ -202,6 +201,17 @@ export class WebMaskAnimator implements LineMaskAnimator {
 			}
 		}
 
+		// 行末让伸出正文的读音也达到完整亮度。
+		const contentRight = targetWord.maskWidth - targetWord.padding;
+		if (
+			targetWord.textLeft + targetWord.width < contentRight - 1 &&
+			cursor.curPos < -targetWord.padding - 1
+		) {
+			cursor.frames.push({
+				offset: cursor.lastTime,
+				maskPosition: `${-targetWord.padding}px 0`,
+			});
+		}
 		return cursor.frames;
 	}
 
@@ -300,15 +310,18 @@ export class WebMaskAnimator implements LineMaskAnimator {
 		const { startTime, endTime, width } = otherWord;
 		const fadeDuration = Math.max(0, endTime - startTime);
 
-		let movePx = width;
-		if (wordIndex === 0) {
-			movePx += config.fadeWidth * 1.5;
+		const widths = otherWord.characterWidths ?? [width];
+		const duration = fadeDuration / widths.length;
+		for (const [index, segmentWidth] of widths.entries()) {
+			let movePx = segmentWidth;
+			if (wordIndex === 0 && index === 0) {
+				movePx += config.fadeWidth * 1.5;
+			}
+			if (wordIndex === this.words.length - 1 && index === widths.length - 1) {
+				movePx += config.fadeWidth * 0.5;
+			}
+			this.advanceTimelineStep(cursor, config, duration, movePx);
 		}
-		if (wordIndex === this.words.length - 1) {
-			movePx += config.fadeWidth * 0.5;
-		}
-
-		this.advanceTimelineStep(cursor, config, fadeDuration, movePx);
 		cursor.lastTimeStamp += fadeDuration;
 	}
 

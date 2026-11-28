@@ -19,25 +19,33 @@ export class CalcMaskAnimator implements LineMaskAnimator {
 			const {
 				mainElement: wordEl,
 				width: textWidth,
-				padding: paddingLeft,
+				maskWidth,
+				textLeft,
 				height,
 				startTime,
 				endTime,
 			} = word;
 
-			const totalWordWidth = textWidth + paddingLeft * 2;
 			const fadeWidth = height * this.context.wordFadeWidth;
 			const [maskImage, totalAspect] = generateFadeGradient(
-				fadeWidth / totalWordWidth,
+				fadeWidth / maskWidth,
 			);
 			const totalAspectStr = `${totalAspect * 100}% 100%`;
 
 			const duration = Math.max(Math.abs(endTime - startTime), 1);
-			const speed = textWidth / duration;
-			const startPos = paddingLeft - totalWordWidth - fadeWidth / 2;
-			const minOffset = -totalWordWidth - fadeWidth;
-
-			const maskPos = `clamp(${minOffset}px, ${startPos}px + (var(--amll-player-time) - ${startTime}) * ${speed}px, 0px) 0px`;
+			const startPos = textLeft - maskWidth - fadeWidth / 2;
+			const minOffset = -maskWidth - fadeWidth;
+			const widths = word.characterWidths ?? [textWidth];
+			const segmentDuration = duration / widths.length;
+			const movement = widths.map((width, i) => {
+				const start = startTime + i * segmentDuration;
+				const travel = `(var(--amll-player-time) - ${start}) * ${width / segmentDuration}px`;
+				if (widths.length === 1) return travel;
+				if (i === 0) return `min(${width}px, ${travel})`;
+				if (i === widths.length - 1) return `max(0px, ${travel})`;
+				return `clamp(0px, ${travel}, ${width}px)`;
+			}).join(" + ");
+			const maskPos = `clamp(${minOffset}px, ${startPos}px + ${movement}, 0px) 0px`;
 
 			Object.assign(wordEl.style, {
 				maskImage,
@@ -56,14 +64,20 @@ export class CalcMaskAnimator implements LineMaskAnimator {
 		word: MaskTargetWord,
 		positions: readonly number[],
 	): (number | undefined)[] {
-		const { startTime, endTime, width, padding } = word;
-		const duration = Math.max(Math.abs(endTime - startTime), 1);
-		// In apply(), the initial gradient midpoint is at paddingLeft.
-		return positions.map((x) =>
-			width > 0 && Number.isFinite(x)
-				? startTime + ((x - padding) / width) * duration
-				: undefined,
-		);
+		const { startTime, endTime, width, textLeft } = word;
+		const widths = word.characterWidths ?? [width];
+		const duration = Math.max(Math.abs(endTime - startTime), 1) / widths.length;
+		return positions.map((x) => {
+			if (!Number.isFinite(x)) return undefined;
+			let distance = x - textLeft;
+			for (const [index, segmentWidth] of widths.entries()) {
+				if (segmentWidth > 0 && (distance <= segmentWidth || index === widths.length - 1)) {
+					return startTime + (index + distance / segmentWidth) * duration;
+				}
+				distance -= segmentWidth;
+			}
+			return undefined;
+		});
 	}
 
 	public setCurrentTime(_timeRelative: number, _isPlaying: boolean): void {}

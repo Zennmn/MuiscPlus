@@ -133,18 +133,19 @@ export function chunkAndSplitLyricWords(
 			}
 			nonSpaceIndex++;
 
-			if (isCJK(part) && part.length > 1 && romanTrimmed.length === 0) {
-				const chars = part.split("");
+			if (isCJK(part) && part.length > 1 && !partRomanWord.trim()) {
+				const chars = Array.from(part);
+				const unitsPerChar = part.length / chars.length;
 				for (const char of chars) {
 					const startTime = w.startTime + currentOffset * timePerUnit;
 					processAtom({
 						word: char,
 						romanWord: "",
 						startTime: startTime,
-						endTime: startTime + timePerUnit,
+						endTime: startTime + unitsPerChar * timePerUnit,
 						obscene: obscene,
 					});
-					currentOffset += 1;
+					currentOffset += unitsPerChar;
 				}
 			} else {
 				const partRealLen = part.length;
