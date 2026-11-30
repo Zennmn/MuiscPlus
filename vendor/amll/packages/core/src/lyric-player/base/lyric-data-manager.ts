@@ -29,6 +29,7 @@ export class LyricDataManager {
 	 * 经过处理后的歌词行数组
 	 */
 	private processedLines: LyricLine[] = [];
+	private sourceLines = new WeakMap<LyricLine, LyricLine>();
 
 	/**
 	 * 当前处理好的 processedLines 是否已经失效
@@ -74,6 +75,10 @@ export class LyricDataManager {
 		this.ensurePipeline();
 		return this.processedLines;
 	}
+
+	public getSourceLine(line: LyricLine): LyricLine {
+		return this.sourceLines.get(line) ?? line;
+	}
 	/**
 	 * 歌词是否为非动态歌词，又称为逐行歌词
 	 */
@@ -107,6 +112,10 @@ export class LyricDataManager {
 
 	private processPipeline(): void {
 		this.processedLines = structuredClone(this.rawLines);
+		// The optimizer can change timestamps and sort lines in place.
+		this.sourceLines = new WeakMap(
+			this.processedLines.map((line, i) => [line, this.rawLines[i]] as const),
+		);
 
 		optimizeLyricLines(this.processedLines, this.optimizeOpts);
 

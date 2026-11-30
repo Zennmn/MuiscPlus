@@ -804,7 +804,17 @@ export abstract class LyricPlayerBase
 			startTime: group.startTime,
 			endTime: group.endTime,
 		}));
-		this.timelineController.setTimeBounds(bounds);
+		const sourceBounds = this.currentLyricGroups.map((group) => {
+			const main = this.dataManager.getSourceLine(group.mainLine.getLine());
+			const bg = group.bgLine && this.dataManager.getSourceLine(group.bgLine.getLine());
+			const startTime = Math.min(main.startTime, bg?.startTime ?? main.startTime);
+			const endTime = Math.max(main.endTime, bg?.endTime ?? main.endTime);
+			return {
+				startTime: MediaTime.fromMillis(startTime),
+				endTime: MediaTime.fromMillis(endTime),
+			};
+		});
+		this.timelineController.setTimeBounds(bounds, sourceBounds);
 
 		this.layoutCalculator.initHeights(
 			this.currentLyricGroups.length,

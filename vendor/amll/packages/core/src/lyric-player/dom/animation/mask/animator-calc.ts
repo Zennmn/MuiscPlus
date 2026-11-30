@@ -17,7 +17,7 @@ export class CalcMaskAnimator implements LineMaskAnimator {
 	public apply(): void {
 		for (const word of this.words) {
 			const {
-				mainElement: wordEl,
+				maskElement: wordEl,
 				width: textWidth,
 				maskWidth,
 				textLeft,
@@ -27,11 +27,6 @@ export class CalcMaskAnimator implements LineMaskAnimator {
 			} = word;
 
 			const fadeWidth = height * this.context.wordFadeWidth;
-			const [maskImage, totalAspect] = generateFadeGradient(
-				fadeWidth / maskWidth,
-			);
-			const totalAspectStr = `${totalAspect * 100}% 100%`;
-
 			const duration = Math.max(Math.abs(endTime - startTime), 1);
 			const startPos = textLeft - maskWidth - fadeWidth / 2;
 			const minOffset = -maskWidth - fadeWidth;
@@ -47,17 +42,33 @@ export class CalcMaskAnimator implements LineMaskAnimator {
 			}).join(" + ");
 			const maskPos = `clamp(${minOffset}px, ${startPos}px + ${movement}, 0px) 0px`;
 
-			Object.assign(wordEl.style, {
-				maskImage,
-				webkitMaskImage: maskImage,
-				maskRepeat: "no-repeat",
-				webkitMaskRepeat: "no-repeat",
-				maskSize: totalAspectStr,
-				webkitMaskSize: totalAspectStr,
-				maskPosition: maskPos,
-				webkitMaskPosition: maskPos,
-			});
+			this.applyMask(wordEl, maskWidth, fadeWidth, maskPos);
+
+			if (word.reading && word.reading.width > 0) {
+				const { element, width, height } = word.reading;
+				const fade = height * this.context.wordFadeWidth;
+				const travel = width + fade;
+				const readingDuration = endTime - startTime || 1;
+				const readingStart = endTime - readingDuration;
+				const readingPosition = `clamp(${-travel}px, (var(--amll-player-time) - ${readingStart}) * ${travel / readingDuration}px - ${travel}px, 0px) 0px`;
+				this.applyMask(element, width, fade, readingPosition);
+			}
 		}
+	}
+
+	private applyMask(element: HTMLElement, width: number, fadeWidth: number, position: string): void {
+		const [maskImage, totalAspect] = generateFadeGradient(fadeWidth / width);
+		const maskSize = `${totalAspect * 100}% 100%`;
+		Object.assign(element.style, {
+			maskImage,
+			webkitMaskImage: maskImage,
+			maskRepeat: "no-repeat",
+			webkitMaskRepeat: "no-repeat",
+			maskSize,
+			webkitMaskSize: maskSize,
+			maskPosition: position,
+			webkitMaskPosition: position,
+		});
 	}
 
 	public getSweepTimes(
@@ -86,11 +97,9 @@ export class CalcMaskAnimator implements LineMaskAnimator {
 
 	public dispose(): void {
 		for (const word of this.words) {
-			const wordEl = word.mainElement;
-			if (wordEl) {
-				["mask", "-webkit-mask"].forEach((prop) => {
-					wordEl.style.removeProperty(prop);
-				});
+			for (const property of ["mask", "-webkit-mask"]) {
+				word.maskElement.style.removeProperty(property);
+				word.reading?.element.style.removeProperty(property);
 			}
 		}
 	}

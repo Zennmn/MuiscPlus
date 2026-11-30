@@ -75,6 +75,7 @@ function getLayoutLeft(element: HTMLElement): number {
 
 interface RealWord extends LyricWord {
 	mainElement: HTMLSpanElement;
+	maskElement: HTMLSpanElement;
 	subElements: HTMLSpanElement[];
 	elementAnimations: Animation[];
 	maskWidth: number;
@@ -84,10 +85,10 @@ interface RealWord extends LyricWord {
 	rubyElement?: HTMLSpanElement;
 	width: number;
 	height: number;
-	padding: number;
 	shouldEmphasize: boolean;
 	/** 行内音译元素，包括用于对齐同一行的空白占位。 */
 	romanElement?: HTMLSpanElement;
+	reading?: { element: HTMLSpanElement; width: number; height: number };
 }
 
 export class LyricLineEl extends LyricLineBase {
@@ -359,6 +360,11 @@ export class LyricLineEl extends LyricLineBase {
 		const mainWordEl = document.createElement("span");
 		const subElements: HTMLSpanElement[] = [];
 		const romanWord = word.romanWord?.trim() ?? "";
+		const maskElement = romanWord ? document.createElement("span") : mainWordEl;
+		if (romanWord) {
+			maskElement.classList.add(styles.romanMainMask);
+			mainWordEl.appendChild(maskElement);
+		}
 		const displayWord = word.word;
 		const trimmedWord = displayWord.trim();
 		// Keep the reading centered over the whole text while lifting its characters separately.
@@ -370,13 +376,14 @@ export class LyricLineEl extends LyricLineBase {
 		let textElement: HTMLSpanElement | undefined;
 		let rubyElement: HTMLSpanElement | undefined;
 		let romanElement: HTMLSpanElement | undefined;
+		let reading: RealWord["reading"];
 		let floatElement = mainWordEl;
 		const wordContainer = this.lineHasRubyWords
 			? document.createElement("span")
 			: mainWordEl;
 		const wordTextContainer = this.lineHasRubyWords
 			? document.createElement("span")
-			: wordContainer;
+			: maskElement;
 
 		if (this.lineHasRubyWords) {
 			const rubyWordEl = document.createElement("span");
@@ -394,8 +401,8 @@ export class LyricLineEl extends LyricLineBase {
 			wordContainer.classList.add(styles.wordBody);
 			wordTextContainer.classList.add(styles.rubyBaseWord);
 			wordContainer.appendChild(wordTextContainer);
-			mainWordEl.appendChild(rubyWordEl);
-			mainWordEl.appendChild(wordContainer);
+			maskElement.appendChild(rubyWordEl);
+			maskElement.appendChild(wordContainer);
 		}
 
 		if (shouldEmphasize || sweepFloat) {
@@ -442,9 +449,17 @@ export class LyricLineEl extends LyricLineBase {
 
 		if (this.lineHasRomanWords) {
 			const romanWordEl = document.createElement("span");
-			romanWordEl.textContent = romanWord.length > 0 ? romanWord : "\u00A0";
 			romanWordEl.classList.add(styles.romanWord);
-			wordContainer.appendChild(romanWordEl);
+			if (romanWord) {
+				const readingEl = document.createElement("span");
+				readingEl.textContent = romanWord;
+				romanWordEl.appendChild(readingEl);
+				mainWordEl.appendChild(romanWordEl);
+				reading = { element: readingEl, width: 0, height: 0 };
+			} else {
+				romanWordEl.textContent = "\u00A0";
+				wordContainer.appendChild(romanWordEl);
+			}
 			// 原文与音译共用一个容器，容器宽度取两者较宽者；
 			// 容器内居中后，较窄的一段向中间靠，两者水平中心对齐。
 			wordContainer.classList.add(styles.romanCentered);
@@ -455,10 +470,12 @@ export class LyricLineEl extends LyricLineBase {
 		const realWord: RealWord = {
 			...word,
 			mainElement: mainWordEl,
+			maskElement,
 			textElement,
 			rubyElement,
 			subElements: subElements,
 			romanElement,
+			reading,
 			elementAnimations: shouldEmphasize || sweepFloat
 				? []
 				: [
@@ -472,7 +489,6 @@ export class LyricLineEl extends LyricLineBase {
 			textLeft: 0,
 			width: 0,
 			height: 0,
-			padding: 0,
 			shouldEmphasize: shouldEmphasize,
 		};
 
@@ -626,8 +642,7 @@ export class LyricLineEl extends LyricLineBase {
 
 		for (const word of words) {
 			const el = word.mainElement;
-			word.padding = padding;
-			word.maskWidth = el.clientWidth;
+			word.maskWidth = word.maskElement.clientWidth;
 			word.textLeft = padding;
 			word.width = word.maskWidth - padding * 2;
 			word.height = el.clientHeight - padding * 2;
@@ -642,6 +657,12 @@ export class LyricLineEl extends LyricLineBase {
 				Number.parseFloat(style.marginTop) +
 				Number.parseFloat(style.marginBottom);
 			word.height = Math.max(0, word.height - Math.max(0, romanHeight));
+			if (word.reading) {
+				const readingStyle = getComputedStyle(word.reading.element);
+				word.reading.width = Number.parseFloat(readingStyle.width);
+				// Ignore the mask's vertical padding when sizing the horizontal gradient.
+				word.reading.height = Math.round(Number.parseFloat(readingStyle.height));
+			}
 			this.measureRomanizedText(word);
 		}
 	}
@@ -651,7 +672,7 @@ export class LyricLineEl extends LyricLineBase {
 		if (textElements.length === 0 || word.maskWidth <= 0) return;
 
 		// 辉光动画会缩放或横移字形，遮罩只使用动画前的布局尺寸。
-		const wordLeft = getLayoutLeft(word.mainElement);
+		const wordLeft = getLayoutLeft(word.maskElement);
 
 		const textStyle = getComputedStyle(textElements[0]);
 		const leftPadding = Number.parseFloat(textStyle.paddingLeft);
@@ -674,7 +695,7 @@ export class LyricLineEl extends LyricLineBase {
 		}
 		if (!(right > left)) return;
 
-		// 遮罩仍覆盖正文和音译，按正文与 ruby 确定扫光的行程。
+		// 正文和 Ruby 继续使用原来的字形行程，音译使用独立遮罩。
 		word.textLeft = left;
 		word.width = right - left;
 		if (
@@ -757,6 +778,7 @@ export class LyricLineEl extends LyricLineBase {
 		for (const word of this.splittedWords) {
 			signature += `|${word.maskWidth},${word.textLeft},${word.width},${word.height}`;
 			if (word.characterWidths) signature += "," + word.characterWidths.join(",");
+			if (word.reading) signature += "," + word.reading.width + "," + word.reading.height;
 		}
 		return signature;
 	}
@@ -779,7 +801,7 @@ export class LyricLineEl extends LyricLineBase {
 		this.alignRomanWords();
 		const sweepTargets = this.splittedWords.flatMap((word) => {
 			if (word.shouldEmphasize || !word.subElements.length) return [];
-			const wordLeft = getLayoutLeft(word.mainElement);
+			const wordLeft = getLayoutLeft(word.maskElement);
 			const positions = word.subElements.map((char) => getLayoutLeft(char) - wordLeft);
 			return [{ word, positions }];
 		});

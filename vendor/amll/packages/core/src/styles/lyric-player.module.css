@@ -102,10 +102,35 @@
 		padding-inline: 0.15em;
 		font-size: 0.5em;
 		line-height: 1em;
+
+		/* Let the mask cover descenders without adding space between lines. */
+		& > span {
+			padding-block: 0.5em;
+			margin-block: -0.5em;
+		}
 	}
 
 	.romanCentered {
 		text-align: center;
+	}
+
+	/* Keep the original padded mask box while leaving the reading outside it. */
+	span.romanMainMask {
+		display: block;
+		text-align: center;
+		margin: -1em;
+		padding: 1em;
+	}
+
+	.wordWithRuby > .romanMainMask {
+		display: flex;
+		flex-direction: column;
+		align-items: center;
+		align-self: stretch;
+	}
+
+	.wordWithRuby > .romanWord {
+		align-self: stretch;
 	}
 
 	.rubyWord {
@@ -153,16 +178,23 @@
 		span.emphasize {
 			backface-visibility: hidden;
 
-			& > span {
+			& > span,
+			& > .romanMainMask > span {
 				margin: -1em;
 				padding: 1em;
 				backface-visibility: hidden;
+			}
+
+			&.wordWithRuby > .romanWord {
+				margin: 0;
+				padding: 0 0.15em;
 			}
 		}
 
 		&,
 		& > span,
-		:is(&.emphasize, & span.emphasize) > span {
+		:is(&.emphasize, & span.emphasize) > span,
+		:is(&.emphasize, & span.emphasize) > .romanMainMask > span {
 			margin-inline-start: calc(-1em + var(--amll-node-autospace));
 		}
 	}

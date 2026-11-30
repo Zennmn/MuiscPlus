@@ -12,14 +12,18 @@ export interface MaskTargetWord {
 		readonly startTime: number;
 		readonly endTime: number;
 	}>;
-	readonly mainElement: HTMLElement;
+	readonly maskElement: HTMLElement;
+	readonly reading?: {
+		readonly element: HTMLElement;
+		readonly width: number;
+		readonly height: number;
+	};
 	/** 实际遮罩框宽度。正文宽度和位置单独用于推进扫光。 */
 	readonly maskWidth: number;
 	readonly textLeft: number;
 	readonly characterWidths?: readonly number[];
 	readonly width: number;
 	readonly height: number;
-	readonly padding: number;
 }
 
 /**

@@ -21,7 +21,7 @@ interface KeyframeConfig {
  * 创建后的动画均处于暂停状态，外部需要根据播放进度进行调度
  */
 export class WebMaskAnimator implements LineMaskAnimator {
-	private readonly animations = new Map<MaskTargetWord, Animation>();
+	private readonly animations = new Map<HTMLElement, Animation>();
 	private readonly totalFadeDuration: number;
 
 	constructor(
@@ -40,7 +40,7 @@ export class WebMaskAnimator implements LineMaskAnimator {
 		word: MaskTargetWord,
 		positions: readonly number[],
 	): (number | undefined)[] {
-		const effect = this.animations.get(word)?.effect as KeyframeEffect | null | undefined;
+		const effect = this.animations.get(word.maskElement)?.effect as KeyframeEffect | null | undefined;
 		const frames = effect?.getKeyframes() ?? [];
 		// The gradient is centered in an image of width 2 * maskBox + fadeWidth.
 		const gradientCenter =
@@ -104,31 +104,43 @@ export class WebMaskAnimator implements LineMaskAnimator {
 
 	private buildAnimations(): void {
 		for (const [i, word] of this.words.entries()) {
-			const wordEl = word.mainElement;
-			if (!wordEl) continue;
-
 			const fadeWidth = word.height * this.context.wordFadeWidth;
-
-			this.updateWordMaskStyles(wordEl, word, fadeWidth);
-
+			this.updateWordMaskStyles(word.maskElement, word.maskWidth, fadeWidth);
 			const frames = this.generateWordKeyframes(word, i, fadeWidth);
+			this.animateMask(word.maskElement, frames, `fade-word-${word.word}-${i}`);
 
-			try {
-				const ani = wordEl.animate(frames, {
-					duration: Math.max(this.totalFadeDuration, 1),
-					id: `fade-word-${word.word}-${i}`,
-					fill: "both",
-				});
-				ani.pause();
-				this.animations.set(word, ani);
-			} catch (err) {
-				console.warn(
-					"应用渐变动画发生错误",
-					frames,
-					this.totalFadeDuration,
-					err,
-				);
+			if (word.reading && word.reading.width > 0) {
+				const { element, width, height } = word.reading;
+				const fade = height * this.context.wordFadeWidth;
+				const duration = Math.max(this.totalFadeDuration, 1);
+				const offsetAt = (time: number) => Math.max(0, Math.min(1,
+					(time - this.context.lineStartTime) / duration,
+				));
+				const dark = `-${width + fade}px 0px`;
+				const bright = "0px 0px";
+				this.updateWordMaskStyles(element, width, fade);
+				// The entire gradient crosses the reading inside this word's own time range.
+				this.animateMask(element, [
+					{ offset: 0, maskPosition: dark },
+					{ offset: offsetAt(word.startTime), maskPosition: dark },
+					{ offset: offsetAt(word.endTime), maskPosition: bright },
+					{ offset: 1, maskPosition: bright },
+				], `fade-reading-${i}`);
 			}
+		}
+	}
+
+	private animateMask(element: HTMLElement, frames: Keyframe[], id: string): void {
+		try {
+			const animation = element.animate(frames, {
+				duration: Math.max(this.totalFadeDuration, 1),
+				id,
+				fill: "both",
+			});
+			animation.pause();
+			this.animations.set(element, animation);
+		} catch (err) {
+			console.warn("应用渐变动画发生错误", frames, this.totalFadeDuration, err);
 		}
 	}
 
@@ -137,11 +149,11 @@ export class WebMaskAnimator implements LineMaskAnimator {
 	 */
 	private updateWordMaskStyles(
 		wordEl: HTMLElement,
-		word: MaskTargetWord,
+		width: number,
 		fadeWidth: number,
 	): void {
 		const [maskImage, totalAspect] = generateFadeGradient(
-			fadeWidth / word.maskWidth,
+			fadeWidth / width,
 		);
 
 		Object.assign(wordEl.style, {
@@ -201,17 +213,6 @@ export class WebMaskAnimator implements LineMaskAnimator {
 			}
 		}
 
-		// 行末让伸出正文的读音也达到完整亮度。
-		const contentRight = targetWord.maskWidth - targetWord.padding;
-		if (
-			targetWord.textLeft + targetWord.width < contentRight - 1 &&
-			cursor.curPos < -targetWord.padding - 1
-		) {
-			cursor.frames.push({
-				offset: cursor.lastTime,
-				maskPosition: `${-targetWord.padding}px 0`,
-			});
-		}
 		return cursor.frames;
 	}
 
@@ -387,10 +388,8 @@ export class WebMaskAnimator implements LineMaskAnimator {
 		this.animations.clear();
 
 		for (const word of this.words) {
-			const wordEl = word.mainElement;
-			if (wordEl) {
-				wordEl.style.removeProperty("mask");
-			}
+			word.maskElement.style.removeProperty("mask");
+			word.reading?.element.style.removeProperty("mask");
 		}
 	}
 }

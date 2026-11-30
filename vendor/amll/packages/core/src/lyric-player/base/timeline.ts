@@ -254,10 +254,11 @@ export class TimelineController {
 	 *
 	 * @param bounds 歌词行的时间边界，**必须按 `startTime` 升序排列**，不按 `startTime`
 	 * 排列可能会导致时间推导出现意外情况
+	 * @param sourceBounds 与 bounds 逐项对应的源时间边界，用于判定间奏
 	 */
-	public setTimeBounds(bounds: readonly TimeBounds[]): void {
+	public setTimeBounds(bounds: readonly TimeBounds[], sourceBounds = bounds): void {
 		this.lyricBounds = bounds;
-		this.precalculatedInterludes = this.calculateInterludes(bounds);
+		this.precalculatedInterludes = this.calculateInterludes(bounds, sourceBounds);
 
 		// 歌词行按开始时间排序，末行的结束时间不一定是最大值
 		// 例如末尾存在时间上被前一行包住的重叠行，因此单独预计算一次
@@ -606,35 +607,35 @@ export class TimelineController {
 	/**
 	 * 预计算全部间奏区间
 	 * @param bounds 按 `startTime` 升序排列的歌词时间边界
+	 * @param sourceBounds 预处理前的时间，与 bounds 使用相同索引
 	 * @returns 按时间升序排列、互不重叠的间奏区间，供二分查找与游标推进使用
 	 */
 	private calculateInterludes(
 		bounds: readonly TimeBounds[],
+		sourceBounds: readonly TimeBounds[],
 	): PlayerInterlude[] {
 		const interludes: PlayerInterlude[] = [];
-
-		// 已扫描过的歌词行中最晚的结束时间
+		let displayEnd = MediaTime.ZERO;
+		const displayEndsBefore = bounds.map((bound) => {
+			const endBefore = displayEnd;
+			displayEnd = MediaTime.max(displayEnd, bound.endTime);
+			return endBefore;
+		});
+		const sourceOrder = sourceBounds
+			.map((bound, index) => ({ bound, index }))
+			.sort((a, b) => MediaTime.cmp(a.bound.startTime, b.bound.startTime));
 		let maxEnd = MediaTime.ZERO;
 
-		// 歌词行只保证按 `startTime` 升序，前一行的 `endTime` 并不等于此前
-		// 所有行的最晚结束时间 (例如多行高亮的情况)
-		//
-		// 所以这里按前缀最大结束时间做一次区间并集扫描，保证产出的区间与
-		// 任何歌词行都不重叠
-		for (let i = -1; i < bounds.length - 1; i++) {
-			if (i >= 0) {
-				maxEnd = MediaTime.max(maxEnd, bounds[i].endTime);
+		for (const { bound, index } of sourceOrder) {
+			if (MediaTime.since(bound.startTime, maxEnd) >= MIN_INTERLUDE_GAP) {
+				// Source times qualify the gap; dots give way to the existing lyric transition.
+				const startTime = MediaTime.max(maxEnd, displayEndsBefore[index]);
+				const endTime = MediaTime.min(bounds[index].startTime, bound.startTime);
+				if (endTime > startTime) {
+					interludes.push({ startTime, endTime, anchorLineIndex: index - 1 });
+				}
 			}
-
-			const gapEnd = MediaTime.max(maxEnd, bounds[i + 1].startTime);
-
-			if (MediaTime.since(gapEnd, maxEnd) >= MIN_INTERLUDE_GAP) {
-				interludes.push({
-					startTime: maxEnd,
-					endTime: gapEnd,
-					anchorLineIndex: i,
-				});
-			}
+			maxEnd = MediaTime.max(maxEnd, bound.endTime);
 		}
 
 		return interludes;
