@@ -1171,11 +1171,16 @@ export abstract class LyricPlayerBase
 		}
 	}
 	/**
-	 * 恢复部分效果演出，目前会恢复播放间奏点的动画
+	 * 恢复部分效果演出，可先按当前歌词时间重设高亮组的动画。
 	 */
-	resume(): void {
+	resume(realignAnimations = false): void {
 		this.interludeDots.resume();
 		if (!this.isPlaying) {
+			if (realignAnimations) {
+				for (const index of this.timelineController.getSnapshot().highlightedGroups) {
+					this.currentLyricGroups[index]?.enable();
+				}
+			}
 			this.isPlaying = true;
 			this.calcLayout(LayoutReason.ConfigChange);
 		}

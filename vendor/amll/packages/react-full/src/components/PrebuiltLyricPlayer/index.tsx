@@ -133,13 +133,16 @@ import styles from "./index.module.css";
 
 /** 跳转确认前顶住歌词显示的临时位置，单位为毫秒；不影响播放进度。 */
 export const lyricSeekPositionAtom = atom<number | null>(null);
+/** 宿主可等待媒体时钟推进后再恢复歌词动画。null 沿用宿主的播放状态。 */
+export const lyricPlaybackReadyAtom = atom<boolean | null>(null);
 
 const PrebuiltMusicInfo: FC<{
 	className?: string;
 	style?: React.CSSProperties;
 	favoriteButtonSlot?: React.ReactNode;
+	menuButtonProps?: ComponentPropsWithRef<typeof MusicInfo>["menuButtonProps"];
 	infoProps?: ComponentPropsWithRef<typeof MusicInfo>["infoProps"];
-}> = ({ className, style, infoProps, favoriteButtonSlot }) => {
+}> = ({ className, style, infoProps, favoriteButtonSlot, menuButtonProps }) => {
 	const musicName = useAtomValue(musicNameAtom);
 	const musicArtists = useAtomValue(musicArtistsAtom);
 	const musicAlbum = useAtomValue(musicAlbumNameAtom);
@@ -169,6 +172,7 @@ const PrebuiltMusicInfo: FC<{
 			artists={showMusicArtists ? musicArtists.map((v) => v.name) : undefined}
 			album={showMusicAlbum ? musicAlbum : undefined}
 			onMenuButtonClicked={onMenuClicked}
+			menuButtonProps={menuButtonProps}
 			favoriteButtonSlot={favoriteButtonSlot}
 		/>
 	);
@@ -373,6 +377,7 @@ const PrebuiltCoreLyricPlayer: FC<{
 }> = ({ alignPosition, alignAnchor, bottomLine, optimizeOptions, lyricTimeOffsetMs = 0, disabled = false }) => {
 	const amllPlayerRef = useRef<LyricPlayerRef>(null);
 	const musicIsPlaying = useAtomValue(musicPlayingAtom);
+	const lyricPlaybackReady = useAtomValue(lyricPlaybackReadyAtom);
 	const lyricLines = useAtomValue(musicLyricLinesAtom);
 	const isLyricPageOpened = useAtomValue(isLyricPageOpenedAtom);
 	const store = useStore();
@@ -382,11 +387,12 @@ const PrebuiltCoreLyricPlayer: FC<{
 	// Drive AMLL directly at the incoming media frame cadence. Subscribing through
 	// useAtomValue here would re-render the entire lyric component for every frame.
 	useLayoutEffect(() => {
-		const syncPlaying = () => {
+		const syncPlaying = (realign = true) => {
 			const player = amllPlayerRef.current?.lyricPlayer;
-			const playing = store.get(musicPlayingAtom) && store.get(lyricSeekPositionAtom) === null;
+			const ready = store.get(lyricPlaybackReadyAtom);
+			const playing = store.get(musicPlayingAtom) && ready !== false && store.get(lyricSeekPositionAtom) === null;
 			if (!player || player.getIsPlaying() === playing) return;
-			if (playing) player.resume();
+			if (playing) player.resume(realign && ready === true);
 			else player.pause();
 		};
 		const syncTime = (isSeek = false) => {
@@ -409,13 +415,15 @@ const PrebuiltCoreLyricPlayer: FC<{
 			// On release the landing line may still be active. Reanchor its mask
 			// to media time before allowing the animation to run again.
 			syncTime(true);
-			syncPlaying();
+			syncPlaying(false);
 		});
 		const unsubscribePlaying = store.sub(musicPlayingAtom, syncPlaying);
+		const unsubscribeReady = store.sub(lyricPlaybackReadyAtom, syncPlaying);
 		return () => {
 			unsubscribePosition();
 			unsubscribeSeek();
 			unsubscribePlaying();
+			unsubscribeReady();
 		};
 	}, [store, lyricTimeOffsetMs]);
 
@@ -508,7 +516,7 @@ const PrebuiltCoreLyricPlayer: FC<{
 				} as React.CSSProperties
 			}
 			ref={amllPlayerRef}
-			playing={musicIsPlaying && seekPosition === null}
+			playing={musicIsPlaying && lyricPlaybackReady !== false && seekPosition === null}
 			disabled={!isLyricPageOpened || disabled}
 			alignPosition={alignPosition}
 			alignAnchor={alignAnchor}
@@ -643,6 +651,7 @@ export interface PrebuiltLyricPlayerProps extends HTMLProps<HTMLDivElement> {
 	onAirPlayClick?: () => void;
 	fullscreenButtonSlot?: React.ReactNode;
 	favoriteButtonSlot?: React.ReactNode;
+	menuButtonProps?: ComponentPropsWithRef<typeof MusicInfo>["menuButtonProps"];
 	/** Lyrics-only timing correction; progress controls keep the actual media time. */
 	lyricTimeOffsetMs?: number;
 }
@@ -676,6 +685,7 @@ export const PrebuiltLyricPlayer: FC<PrebuiltLyricPlayerProps> = ({
 	onAirPlayClick,
 	fullscreenButtonSlot,
 	favoriteButtonSlot,
+	menuButtonProps,
 	...rest
 }) => {
 	const [hideLyricView, setHideLyricView] = useAtom(hideLyricViewAtom);
@@ -781,6 +791,7 @@ export const PrebuiltLyricPlayer: FC<PrebuiltLyricPlayerProps> = ({
 			)}
 			infoProps={isVertical && !hideSideView ? musicInfoProps : undefined}
 			favoriteButtonSlot={favoriteButtonSlot}
+			menuButtonProps={menuButtonProps}
 		/>
 	);
 	const showSmallFullscreen =
@@ -896,6 +907,7 @@ export const PrebuiltLyricPlayer: FC<PrebuiltLyricPlayerProps> = ({
 								hideSideView && styles.hideLyric,
 							)}
 							favoriteButtonSlot={favoriteButtonSlot}
+							menuButtonProps={menuButtonProps}
 						/>
 						<PrebuiltProgressBar />
 						<PrebuiltMusicControls className={styles.bigControls} />
@@ -924,6 +936,7 @@ export const PrebuiltLyricPlayer: FC<PrebuiltLyricPlayerProps> = ({
 							className={styles.horizontalControls}
 							infoProps={!isVertical ? musicInfoProps : undefined}
 							favoriteButtonSlot={favoriteButtonSlot}
+							menuButtonProps={menuButtonProps}
 						/>
 						<PrebuiltProgressBar />
 						<PrebuiltMusicControls

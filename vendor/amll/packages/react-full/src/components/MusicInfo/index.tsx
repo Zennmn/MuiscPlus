@@ -11,7 +11,8 @@ export const MusicInfo: React.FC<
 		album?: string;
 		onArtistClicked?: (artist: string, index: number) => void;
 		onAlbumClicked?: () => void;
-		onMenuButtonClicked?: () => void;
+		onMenuButtonClicked?: (event: React.MouseEvent<HTMLButtonElement>) => void;
+		menuButtonProps?: Omit<HTMLProps<HTMLButtonElement>, "onClick">;
 		/**
 		 * 是否显示菜单按钮，在紧凑播放器中复用歌曲信息时可以隐藏
 		 *
@@ -30,6 +31,7 @@ export const MusicInfo: React.FC<
 		onArtistClicked,
 		onAlbumClicked,
 		onMenuButtonClicked,
+		menuButtonProps,
 		showMenuButton = true,
 		infoProps,
 		favoriteButtonSlot,
@@ -65,7 +67,8 @@ export const MusicInfo: React.FC<
 						)}
 						{showMenuButton && (
 							<MenuButton
-								className={styles.menuButton}
+								{...menuButtonProps}
+								className={classNames(styles.menuButton, menuButtonProps?.className)}
 								onClick={onMenuButtonClicked}
 							/>
 						)}

@@ -1,12 +1,14 @@
 import React, { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 import { createRoot } from 'react-dom/client';
+import { AnimatePresence, MotionConfig, motion } from 'framer-motion';
 import { atom, createStore, Provider, useAtomValue } from 'jotai';
-import { PrebuiltLyricPlayer, lyricSeekPositionAtom } from '../../vendor/amll/packages/react-full/src/components/PrebuiltLyricPlayer';
+import { PrebuiltLyricPlayer, lyricPlaybackReadyAtom, lyricSeekPositionAtom } from '../../vendor/amll/packages/react-full/src/components/PrebuiltLyricPlayer';
 import { ToggleIconButton } from '../../vendor/amll/packages/react-full/src/components/ToggleIconButton';
 import PlayIcon from '../../vendor/amll/packages/react-full/src/components/PrebuiltLyricPlayer/icon_play.svg?react';
 import StarIcon from '../../vendor/amll/packages/react-full/src/components/ToggleIconButton/star.svg?react';
 import StarFilledIcon from '../../vendor/amll/packages/react-full/src/components/ToggleIconButton/star_filled.svg?react';
+import TrashIcon from '../../vendor/amll/packages/react-full/src/components/IconButton/trash.svg?react';
 import * as data from '../../vendor/amll/packages/react-full/src/states/dataAtoms';
 import * as callbacks from '../../vendor/amll/packages/react-full/src/states/callbacks';
 import * as config from '../../vendor/amll/packages/react-full/src/states/configAtoms';
@@ -246,104 +248,174 @@ function CoverVideoOverlay({ songId, sendCommand, controllerRef }) {
   </div>;
 }
 
-function PlayerSelect({ label, value, options, disabled = false, onChange }) {
-  const id = useId();
-  const rootRef = useRef(null);
-  const triggerRef = useRef(null);
-  const listRef = useRef(null);
-  const [open, setOpen] = useState(false);
-  const [activeValue, setActiveValue] = useState(value);
-  const [placement, setPlacement] = useState({ side: 'bottom', maxHeight: 264 });
-  const selected = options.find(option => option.value === value);
-  const available = options.filter(option => !option.disabled);
-  const expanded = open && !disabled && available.length > 0;
-  const activeIndex = options.findIndex(option => option.value === activeValue && !option.disabled);
+function AppleTranslateIcon() {
+  const uid = useId();
+  const backMask = `${uid}-back`;
+  const frontMask = `${uid}-front`;
+  const frontBubble = 'M12.4 9.5H19C20.55 9.5 21.8 10.75 21.8 12.3V16.1C21.8 17.65 20.55 18.9 19 18.9H18.45L19.9 21.15C20.1 21.45 19.75 21.8 19.45 21.6L16.35 18.9H12.4C10.85 18.9 9.6 17.65 9.6 16.1V12.3C9.6 10.75 10.85 9.5 12.4 9.5Z';
+  const backBubble = 'M5 3.1H11.6C13.15 3.1 14.4 4.35 14.4 5.9V9.7C14.4 11.25 13.15 12.5 11.6 12.5H7.65L4.55 15.2C4.25 15.4 3.9 15.05 4.1 14.75L5.55 12.5H5C3.45 12.5 2.2 11.25 2.2 9.7V5.9C2.2 4.35 3.45 3.1 5 3.1Z';
+  return <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
+    <defs>
+      <mask id={backMask}>
+        <rect width="24" height="24" fill="white" />
+        <path d={frontBubble} fill="black" stroke="black" strokeWidth="2.4" strokeLinejoin="round" />
+      </mask>
+      <mask id={frontMask}>
+        <rect width="24" height="24" fill="white" />
+        <path d="M15.7 11.2V12.3M12.75 12.45H18.65M17.2 12.5C16.75 14.35 15.55 15.85 13.45 16.8M14.2 13C14.95 14.65 16.25 15.9 18.05 16.8" stroke="black" strokeWidth="1.35" strokeLinecap="round" strokeLinejoin="round" />
+      </mask>
+    </defs>
+    <g mask={`url(#${backMask})`}>
+      <path d={backBubble} stroke="currentColor" strokeWidth="1.5" strokeLinejoin="round" />
+      <path d="M5.55 10.1L7.55 5.2L9.55 10.1M6.2 8.65H8.9" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" />
+    </g>
+    <path d={frontBubble} fill="currentColor" mask={`url(#${frontMask})`} />
+  </svg>;
+}
 
-  const openList = (edge) => {
-    if (disabled || !available.length) return;
-    const trigger = triggerRef.current;
-    const rect = trigger.getBoundingClientRect();
-    const bounds = trigger.closest('.lyplus-amll-panel-body')?.getBoundingClientRect();
-    const scale = rect.height / trigger.offsetHeight || 1;
-    const below = (Math.min(bounds?.bottom ?? innerHeight, innerHeight) - rect.bottom) / scale - 8;
-    const above = (rect.top - Math.max(bounds?.top ?? 0, 0)) / scale - 8;
-    const side = below >= Math.min(220, above) ? 'bottom' : 'top';
-    setPlacement({ side, maxHeight: Math.max(0, Math.min(264, side === 'bottom' ? below : above)) });
-    setActiveValue((edge === 'first' ? available[0] : edge === 'last' ? available.at(-1)
-      : available.find(option => option.value === value) || available[0]).value);
-    setOpen(true);
-  };
-  const choose = (option) => {
-    if (!option || option.disabled) return;
-    setOpen(false);
-    if (option.value !== value) onChange(option.value);
-  };
-  const handleKey = (event) => {
-    if (event.nativeEvent.isComposing || event.keyCode === 229 || event.ctrlKey || event.metaKey) return;
-    if (event.key === 'Tab') { setOpen(false); return; }
-    if (event.key === 'Escape') {
-      if (!expanded) return;
-      event.preventDefault(); event.stopPropagation(); setOpen(false); return;
-    }
-    if (['Enter', ' ', 'ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key)) {
-      event.preventDefault(); event.stopPropagation();
-      if (!expanded) { openList(event.key === 'End' ? 'last' : event.key === 'Home' ? 'first' : undefined); return; }
-      if (event.key === 'Enter' || event.key === ' ') { choose(options[activeIndex]); return; }
-      const index = available.findIndex(option => option.value === activeValue);
-      const next = event.key === 'Home' ? 0 : event.key === 'End' ? available.length - 1
-        : Math.max(0, Math.min(available.length - 1, index + (event.key === 'ArrowDown' ? 1 : -1)));
-      setActiveValue(available[next].value);
-    }
-  };
-  useEffect(() => {
-    if (disabled) setOpen(false);
-  }, [disabled]);
-  useEffect(() => {
-    if (!expanded) return;
-    const dismiss = event => { if (!rootRef.current?.contains(event.target)) setOpen(false); };
-    const close = () => setOpen(false);
-    const body = rootRef.current?.closest('.lyplus-amll-panel-body');
-    document.addEventListener('pointerdown', dismiss, true);
-    window.addEventListener('resize', close);
-    body?.addEventListener('scroll', close);
-    return () => {
-      document.removeEventListener('pointerdown', dismiss, true);
-      window.removeEventListener('resize', close);
-      body?.removeEventListener('scroll', close);
-    };
-  }, [expanded]);
+const POPOVER_SPRING = { type: 'spring', stiffness: 460, damping: 32, mass: 0.72 };
+const POPOVER_EXIT = { duration: 0.15, ease: [0.32, 0.72, 0, 1] };
+const MENU_HEIGHT_SPRING = { type: 'spring', stiffness: 430, damping: 35, mass: 0.76 };
+const MENU_PAGE_SPRING = { type: 'spring', stiffness: 450, damping: 36, mass: 0.72 };
+const MENU_PAGE_VARIANTS = {
+  enter: direction => ({ x: direction > 0 ? 22 : -22, opacity: 0 }),
+  center: { x: 0, opacity: 1 },
+  exit: direction => ({ x: direction > 0 ? -22 : 22, opacity: 0 }),
+};
+
+function AnimatedCheck({ checked }) {
+  return <span className="lyplus-amll-menu-check" data-checked={checked ? 'true' : 'false'} aria-hidden="true">
+    <svg viewBox="0 0 16 16" fill="none">
+      <motion.path
+        d="m3.2 8.3 3 3.1 6.6-6.7"
+        stroke="currentColor"
+        strokeWidth="1.8"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        initial={false}
+        animate={checked ? { pathLength: 1, opacity: 1 } : { pathLength: 0, opacity: 0 }}
+        transition={checked
+          ? { pathLength: { type: 'spring', stiffness: 460, damping: 32, mass: 0.65 }, opacity: { duration: 0.1 } }
+          : { pathLength: { duration: 0.11, ease: 'easeIn' }, opacity: { duration: 0.1 } }}
+      />
+    </svg>
+  </span>;
+}
+
+function AnimatedMenuBody({ pageKey, direction, maxHeight, children }) {
+  const contentRef = useRef(null);
+  const measuredOnceRef = useRef(false);
+  const [height, setHeight] = useState(null);
+  const [animatable, setAnimatable] = useState(false);
+
   useLayoutEffect(() => {
-    if (!expanded) return;
-    if (activeIndex < 0) { setActiveValue(available[0].value); return; }
-    const list = listRef.current;
-    const option = list?.children[activeIndex];
-    if (!option) return;
-    if (option.offsetTop < list.scrollTop) list.scrollTop = option.offsetTop;
-    else if (option.offsetTop + option.offsetHeight > list.scrollTop + list.clientHeight)
-      list.scrollTop = option.offsetTop + option.offsetHeight - list.clientHeight;
-  }, [expanded, activeIndex]);
+    const node = contentRef.current;
+    if (!node) return;
+    const update = () => {
+      const next = Math.min(Math.ceil(node.scrollHeight), maxHeight);
+      if (next > 0) {
+        if (measuredOnceRef.current) setAnimatable(true);
+        else measuredOnceRef.current = true;
+        setHeight(next);
+      }
+    };
+    update();
+    const observer = new ResizeObserver(update);
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, [pageKey, maxHeight]);
 
-  return <div ref={rootRef} className="lyplus-amll-select" data-open={expanded} data-side={placement.side}
-    onBlur={event => { if (!event.currentTarget.contains(event.relatedTarget)) setOpen(false); }}>
-    <button ref={triggerRef} type="button" className="lyplus-amll-select-trigger" role="combobox"
-      aria-label={label} aria-haspopup="listbox" aria-expanded={expanded} aria-controls={`${id}-list`}
-      aria-activedescendant={expanded && activeIndex >= 0 ? `${id}-${activeIndex}` : undefined}
-      disabled={disabled || !available.length} onKeyDown={handleKey}
-      onClick={() => expanded ? setOpen(false) : openList()}>
-      <span className="lyplus-amll-select-value">{selected?.label || value}</span>
-      <svg className="lyplus-amll-select-chevron" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="m4 6 4 4 4-4" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" /></svg>
-    </button>
-    {expanded && <div ref={listRef} id={`${id}-list`} className="lyplus-amll-select-options" role="listbox"
-      aria-label={label} style={{ maxHeight: placement.maxHeight }}>
-      {options.map((option, index) => <div key={option.value} id={`${id}-${index}`} role="option"
-        className="lyplus-amll-select-option" aria-selected={option.value === value} aria-disabled={!!option.disabled}
-        data-active={index === activeIndex} onPointerDown={event => event.preventDefault()}
-        onPointerMove={() => { if (!option.disabled) setActiveValue(option.value); }} onClick={() => choose(option)}>
-        <span>{option.label}</span>
-        {option.value === value && <svg className="lyplus-amll-select-check" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="m3 8 3 3 7-7" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" /></svg>}
-      </div>)}
-    </div>}
-  </div>;
+  return <motion.div
+    className="lyplus-amll-menu-viewport"
+    style={{ maxHeight, '--lyplus-menu-max-height': `${maxHeight}px` }}
+    initial={false}
+    animate={height !== null ? { height } : undefined}
+    transition={animatable ? MENU_HEIGHT_SPRING : { duration: 0 }}
+  >
+    <AnimatePresence mode="popLayout" initial={false} custom={direction}>
+      <motion.div
+        key={pageKey}
+        ref={contentRef}
+        className="lyplus-amll-menu-page"
+        custom={direction}
+        variants={MENU_PAGE_VARIANTS}
+        initial="enter"
+        animate="center"
+        exit="exit"
+        transition={MENU_PAGE_SPRING}
+      >
+        {children}
+      </motion.div>
+    </AnimatePresence>
+  </motion.div>;
+}
+
+const MENU_ICONS = {
+  chevronRight: <svg viewBox="0 0 16 16" fill="none" aria-hidden="true">
+    <path d="m6 3.5 4.5 4.5L6 12.5" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
+  </svg>,
+  chevronLeft: <svg viewBox="0 0 16 16" fill="none" aria-hidden="true">
+    <path d="M10 3.5 5.5 8 10 12.5" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
+  </svg>,
+  reload: <svg viewBox="0 0 20 20" fill="none" aria-hidden="true">
+    <path d="M15.5 10a5.5 5.5 0 1 1-1.42-3.7M15.5 4.5v2.75h-2.75" stroke="currentColor" strokeWidth="1.45" strokeLinecap="round" strokeLinejoin="round" />
+  </svg>,
+  importFile: <svg viewBox="0 0 20 20" fill="none" aria-hidden="true">
+    <path d="M10 12.25V4.5m0 0-3 3m3-3 3 3M4.5 13v1.5a1.5 1.5 0 0 0 1.5 1.5h8a1.5 1.5 0 0 0 1.5-1.5V13" stroke="currentColor" strokeWidth="1.45" strokeLinecap="round" strokeLinejoin="round" />
+  </svg>,
+  exportFile: <svg viewBox="0 0 20 20" fill="none" aria-hidden="true">
+    <path d="M10 4.5v7.75m0 0-3-3m3 3 3-3M4.5 13v1.5a1.5 1.5 0 0 0 1.5 1.5h8a1.5 1.5 0 0 0 1.5-1.5V13" stroke="currentColor" strokeWidth="1.45" strokeLinecap="round" strokeLinejoin="round" />
+  </svg>,
+  nativePlayer: <svg viewBox="0 0 20 20" fill="none" aria-hidden="true">
+    <path d="M11 4.5h4.5V9m0-4.5-6 6M15 12v2a1.5 1.5 0 0 1-1.5 1.5h-7.5A1.5 1.5 0 0 1 4.5 14V6.5A1.5 1.5 0 0 1 6 5h2" stroke="currentColor" strokeWidth="1.45" strokeLinecap="round" strokeLinejoin="round" />
+  </svg>,
+  minus: <svg viewBox="0 0 16 16" fill="none" aria-hidden="true">
+    <path d="M3.5 8h9" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
+  </svg>,
+  plus: <svg viewBox="0 0 16 16" fill="none" aria-hidden="true">
+    <path d="M8 3.5v9M3.5 8h9" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
+  </svg>,
+};
+
+function resolveMenuPopoverLayout(playerEl, anchorEl, popoverEl) {
+  const playerRect = playerEl.getBoundingClientRect();
+  const edge = 16;
+  const gap = 8;
+  const width = popoverEl?.offsetWidth || Math.min(232, Math.max(200, playerRect.width - edge * 2));
+  const naturalHeight = popoverEl?.scrollHeight || 340;
+  const anchorRect = anchorEl?.isConnected && anchorEl.getClientRects().length ? anchorEl.getBoundingClientRect() : null;
+  if (!anchorRect || !playerRect.width || !playerRect.height) {
+    const maxHeight = Math.max(180, playerRect.height - edge * 2);
+    const height = Math.min(naturalHeight, maxHeight);
+    return {
+      left: Math.max(edge, Math.round((playerRect.width - width) / 2)),
+      top: Math.max(edge, Math.round((playerRect.height - height) / 2)),
+      maxHeight,
+      side: 'above',
+      originX: '50%',
+      originY: '50%',
+    };
+  }
+  const anchorLeft = anchorRect.left - playerRect.left;
+  const anchorRight = anchorRect.right - playerRect.left;
+  const anchorTop = anchorRect.top - playerRect.top;
+  const anchorBottom = anchorRect.bottom - playerRect.top;
+  const anchorCenterX = (anchorLeft + anchorRight) / 2;
+  const spaceAbove = anchorTop - edge - gap;
+  const spaceBelow = playerRect.height - anchorBottom - edge - gap;
+  const openAbove = spaceAbove >= Math.min(naturalHeight, 260) || spaceAbove >= spaceBelow;
+  const preferRightExpand = anchorCenterX < playerRect.width * 0.58;
+  const rawLeft = preferRightExpand ? anchorLeft - 6 : anchorRight - width;
+  const left = Math.round(Math.max(edge, Math.min(rawLeft, playerRect.width - width - edge)));
+  const originX = `${Math.round(Math.max(16, Math.min(width - 16, anchorCenterX - left)))}px`;
+  if (openAbove) {
+    const bottom = Math.round(Math.max(edge, playerRect.height - anchorTop + gap));
+    const maxHeight = Math.max(180, Math.round(playerRect.height - bottom - edge));
+    return { left, bottom, maxHeight, side: 'above', originX, originY: '100%' };
+  }
+  const top = Math.round(Math.max(edge, anchorBottom + gap));
+  const maxHeight = Math.max(180, Math.round(playerRect.height - top - edge));
+  return { left, top, maxHeight, side: 'below', originX, originY: '0%' };
 }
 
 function formatQueueDuration(seconds) {
@@ -409,7 +481,7 @@ function animateQueueRows(scroll, beforeRects) {
 export function createPlayer(host, options = {}) {
   const store = createStore();
   const viewAtom = atom({
-    status: 'loading', menu: false, toast: '', displayMode: 'none', providers: [], offset: 0,
+    status: 'loading', menu: false, menuPage: 'main', menuDirection: 1, menuLayout: null, translateMenu: false, toast: '', displayMode: 'none', providers: [], offset: 0,
     backgroundRenderer: 'mesh', coverSongId: '', coverVideoEnabled: false, lightweight: false,
     translating: false, connected: false, queueOpen: false, queueLoading: false, queueError: false,
     queue: { position: 0, items: [], canSelect: false }, queueMotion: null, queuePlayingIndex: null, displayFeedback: {},
@@ -446,6 +518,7 @@ export function createPlayer(host, options = {}) {
   const coverVideoControllerRef = { current: null };
   const playerRootRef = { current: null };
   const queueScrollRef = { current: null };
+  const menuAnchorRef = { current: null };
   const reducedQueueMotion = matchMedia('(prefers-reduced-motion: reduce)');
   const supportsQueueAnimation = typeof Element.prototype.animate === 'function';
   const revokeCoverVideo = () => {
@@ -473,13 +546,15 @@ export function createPlayer(host, options = {}) {
   function resetPlayerCursorIdle() {
     holdPlayerCursorVisible();
     const player = playerRootRef.current;
+    const currentView = store.get(viewAtom);
     if (!player || destroyed || !visible || document.hidden || playerCursorDragging
-      || !store.get(viewAtom).targetExpanded) return;
+      || !currentView.targetExpanded || currentView.menu || currentView.translateMenu) return;
     playerCursorTimer = setTimeout(() => {
       playerCursorTimer = undefined;
       const currentPlayer = playerRootRef.current;
+      const latestView = store.get(viewAtom);
       if (destroyed || !visible || document.hidden || playerCursorDragging
-        || !store.get(viewAtom).targetExpanded) return;
+        || !latestView.targetExpanded || latestView.menu || latestView.translateMenu) return;
       currentPlayer?.setAttribute('data-pointer-idle', 'true');
     }, PLAYER_CURSOR_IDLE_DELAY);
   }
@@ -585,12 +660,36 @@ export function createPlayer(host, options = {}) {
     return translated && translated !== key ? translated : fallback;
   };
   const songIdentity = info => info?.appleId || `${info?.title || ''}-${info?.artist || ''}-${info?.album || ''}`;
+  const findMenuAnchor = () => {
+    const player = playerRootRef.current;
+    if (!player) return null;
+    let anchor = menuAnchorRef.current;
+    if (!anchor?.isConnected || !anchor.getClientRects().length || getComputedStyle(anchor).opacity === '0') {
+      anchor = [...player.querySelectorAll('[data-lyplus-menu-trigger="true"]')].find(el => {
+        if (!el.getClientRects().length) return false;
+        const style = getComputedStyle(el);
+        return style.visibility !== 'hidden' && Number(style.opacity) > 0.05;
+      }) || null;
+      if (anchor) menuAnchorRef.current = anchor;
+    }
+    return anchor;
+  };
+  const navigateMenu = (page, direction = 1) => patchView({ menuPage: page, menuDirection: direction });
+  const closePopovers = (restoreFocus = false) => {
+    const target = panelTrigger;
+    panelTrigger = null;
+    patchView({ menu: false, translateMenu: false });
+    if (restoreFocus) requestAnimationFrame(() => {
+      if (target?.isConnected) target.focus({ preventScroll: true });
+      else playerRootRef.current?.focus({ preventScroll: true });
+    });
+  };
   const closePanels = (restoreFocus = true) => {
     queueRequest++;
     queueOpening = false;
     const target = panelTrigger;
     panelTrigger = null;
-    patchView({ menu: false, queueOpen: false, queueLoading: false, queueError: false });
+    patchView({ menu: false, translateMenu: false, queueOpen: false, queueLoading: false, queueError: false });
     if (restoreFocus) requestAnimationFrame(() => {
       if (target?.isConnected) target.focus({ preventScroll: true });
       else playerRootRef.current?.focus({ preventScroll: true });
@@ -600,13 +699,39 @@ export function createPlayer(host, options = {}) {
     const active = document.activeElement;
     if (active instanceof HTMLElement && active !== document.body) panelTrigger = active;
   };
-  const toggleMenu = () => {
+  const toggleMenu = (event) => {
     const current = store.get(viewAtom);
-    if (current.menu) { closePanels(); return; }
-    queueRequest++;
-    queueOpening = false;
-    rememberPanelTrigger();
-    patchView({ menu: true, queueOpen: false, queueLoading: false, queueError: false });
+    const fromPointer = event?.detail > 0;
+    if (current.menu) {
+      closePopovers(!fromPointer);
+      if (fromPointer) playerRootRef.current?.focus({ preventScroll: true });
+      return;
+    }
+    if (event?.currentTarget instanceof HTMLElement) {
+      menuAnchorRef.current = event.currentTarget;
+      panelTrigger = fromPointer ? null : event.currentTarget;
+    } else {
+      rememberPanelTrigger();
+    }
+    if (fromPointer) playerRootRef.current?.focus({ preventScroll: true });
+    holdPlayerCursorVisible();
+    const player = playerRootRef.current;
+    const menuLayout = player ? resolveMenuPopoverLayout(player, findMenuAnchor(), null) : current.menuLayout;
+    patchView({ menu: true, menuPage: 'main', menuDirection: 1, menuLayout, translateMenu: false });
+  };
+  const toggleTranslateMenu = (event) => {
+    const current = store.get(viewAtom);
+    const fromPointer = event?.detail > 0;
+    if (current.translateMenu) {
+      closePopovers(!fromPointer);
+      if (fromPointer) playerRootRef.current?.focus({ preventScroll: true });
+      return;
+    }
+    if (event?.currentTarget instanceof HTMLElement) panelTrigger = fromPointer ? null : event.currentTarget;
+    else rememberPanelTrigger();
+    if (fromPointer) playerRootRef.current?.focus({ preventScroll: true });
+    holdPlayerCursorVisible();
+    patchView({ translateMenu: true, menu: false });
   };
   async function refreshQueueTitleFixes(queue, request) {
     const mode = queue.titleFixMode;
@@ -694,6 +819,8 @@ export function createPlayer(host, options = {}) {
     queueOpening = true;
     patchView({
       menu: false,
+      menuPage: 'main',
+      translateMenu: false,
       queueOpen: true,
       queue: keepCached ? current.queue : { position: 0, items: [], canSelect: false },
       queueMotion: null,
@@ -776,7 +903,7 @@ export function createPlayer(host, options = {}) {
   }
   const diagnostics = createPerformanceDiagnostics({ onComplete(report) {
     diagnosticReport = report;
-    if (!destroyed) { queueRequest++; patchView({ diagnosing: false, diagnosticSummary: report, menu: true, queueOpen: false, queueLoading: false, queueError: false }); }
+    if (!destroyed) { holdPlayerCursorVisible(); patchView({ diagnosing: false, diagnosticSummary: report, menu: true, menuPage: 'advanced', translateMenu: false }); }
   } });
   const originalImplementation = store.get(config.lyricPlayerImplementationAtom);
   store.set(config.lyricPlayerImplementationAtom, { lyricPlayer: diagnostics.wrapPlayerClass(originalImplementation.lyricPlayer) });
@@ -944,6 +1071,7 @@ export function createPlayer(host, options = {}) {
   function resetTimeBaseline() {
     // The source sequence spans songs; keep its watermark when the song changes.
     lastTimelineRevision = null;
+    store.set(lyricPlaybackReadyAtom, false);
     clearLyricSeekHold();
   }
   function requestFreshSample() {
@@ -984,8 +1112,9 @@ export function createPlayer(host, options = {}) {
     const age = clock === null ? null : clock - sampledAt;
     const rate = Number(sample.playbackRate);
     const playbackRate = Number.isFinite(rate) && rate > 0 ? rate : 1;
-    const advancing = sample.isAdvancing === true && sample.isPlaying === true
-      && sample.isSeeking !== true && sample.isBuffering !== true;
+    const playing = sample.isPlaying === true;
+    const blocked = sample.isSeeking === true || sample.isBuffering === true;
+    const advancing = sample.isAdvancing === true && playing && !blocked;
     let next = raw;
     if (advancing && age !== null && age >= 0 && age <= 250) {
       next = raw + Math.min(age, 100) * playbackRate / 1000;
@@ -996,8 +1125,14 @@ export function createPlayer(host, options = {}) {
       requestFreshSample();
       return;
     }
+    const wasReady = store.get(lyricPlaybackReadyAtom);
+    // Require proof of motion after a timeline change; allow repeated rounded reads during steady playback.
+    const ready = playing && (sample.timeSource !== 'media' || advancing
+      || (!blocked && !revisionChanged && wasReady === true));
+    if (!ready && wasReady !== false) store.set(lyricPlaybackReadyAtom, false);
     lastTimelineRevision = revision;
     applyPosition(next);
+    if (ready && wasReady !== true) store.set(lyricPlaybackReadyAtom, true);
     const seek = pendingLyricSeek;
     if (seek && (seek.revision === null || revision > seek.revision)
       && (seek.sampledAfter === null || sampledAt >= seek.sampledAfter)) {
@@ -1103,18 +1238,50 @@ export function createPlayer(host, options = {}) {
     const hideLyrics = useAtomValue(config.hideLyricViewAtom);
     const importInput = useRef(null);
     const importSong = useRef(null);
-    const panelRef = useRef(null);
-    const closeButtonRef = useRef(null);
+    const menuPopoverRef = useRef(null);
+    const translateButtonRef = useRef(null);
+    const translatePopoverRef = useRef(null);
     const appliedQueueMotion = useRef(null);
     const panelOpen = view.menu;
-    const [retainedMenu, setRetainedMenu] = useState(false);
-    const visibleMenu = panelOpen || retainedMenu;
+    const translateOpen = view.translateMenu;
+    const translateVisible = !hideLyrics && !view.queueOpen;
+    const menuLayout = view.menuLayout || { left: 16, bottom: 16, maxHeight: 420, side: 'above', originX: '24px', originY: '100%' };
+    useEffect(() => {
+      if (!translateVisible && translateOpen) patchView({ translateMenu: false });
+    }, [translateVisible, translateOpen]);
+    useEffect(() => {
+      if (panelOpen || translateOpen) holdPlayerCursorVisible();
+      else resetPlayerCursorIdle();
+    }, [panelOpen, translateOpen]);
     useLayoutEffect(() => {
-      if (panelOpen) { setRetainedMenu(true); return; }
-      if (!retainedMenu) return;
-      const timer = setTimeout(() => setRetainedMenu(false), 200);
-      return () => clearTimeout(timer);
-    }, [panelOpen, retainedMenu]);
+      if (!panelOpen) return;
+      const player = playerRootRef.current;
+      if (!player) return;
+      const measure = () => {
+        patchView({ menuLayout: resolveMenuPopoverLayout(player, findMenuAnchor(), menuPopoverRef.current) });
+      };
+      measure();
+      const observer = new ResizeObserver(measure);
+      observer.observe(player);
+      window.addEventListener('resize', measure);
+      return () => {
+        observer.disconnect();
+        window.removeEventListener('resize', measure);
+      };
+    }, [panelOpen, hideLyrics, view.queueOpen]);
+    useEffect(() => {
+      if (!panelOpen && !translateOpen) return;
+      const onPointerDown = event => {
+        const target = event.target;
+        if (!(target instanceof Node)) return;
+        if (menuPopoverRef.current?.contains(target) || translatePopoverRef.current?.contains(target)) return;
+        if (translateButtonRef.current?.contains(target)) return;
+        if (target instanceof Element && target.closest('[data-lyplus-menu-trigger="true"]')) return;
+        closePopovers(false);
+      };
+      document.addEventListener('pointerdown', onPointerDown, true);
+      return () => document.removeEventListener('pointerdown', onPointerDown, true);
+    }, [panelOpen, translateOpen]);
     const [retainedQueue, setRetainedQueue] = useState(false);
     const visibleQueue = view.queueOpen || retainedQueue;
     useLayoutEffect(() => {
@@ -1200,11 +1367,11 @@ export function createPlayer(host, options = {}) {
     useEffect(() => {
       const handlePlaybackKey = event => {
         if ((event.code !== 'Space' && event.key !== ' ') || event.defaultPrevented || event.isComposing || event.keyCode === 229 || event.ctrlKey || event.metaKey || event.altKey || event.shiftKey) return;
-        const view = store.get(viewAtom);
-        if (document.hidden || !store.get(config.isLyricPageOpenedAtom) || !view.connected || view.menu) return;
+        const currentView = store.get(viewAtom);
+        if (document.hidden || !store.get(config.isLyricPageOpenedAtom) || !currentView.connected || currentView.menu || currentView.translateMenu) return;
         const target = event.target;
-        // Main player buttons share Space for playback; form controls keep their own keys.
-        if (target?.isContentEditable || target?.closest?.('input, textarea, select, a[href], summary, [contenteditable]:not([contenteditable="false"]), [role="textbox"], [role="combobox"], [role="listbox"], [role="slider"], [data-lyplus-side-view-toggle], .lyplus-amll-queue-view')) return;
+        // Main player buttons share Space for playback; form controls and open popovers keep their own keys.
+        if (target?.isContentEditable || target?.closest?.('input, textarea, select, a[href], summary, [contenteditable]:not([contenteditable="false"]), [role="textbox"], [role="combobox"], [role="listbox"], [role="slider"], [data-lyplus-side-view-toggle], .lyplus-amll-queue-view, .lyplus-amll-popover')) return;
         event.preventDefault();
         event.stopImmediatePropagation();
         if (!event.repeat) command('playPause');
@@ -1228,27 +1395,19 @@ export function createPlayer(host, options = {}) {
       return () => { active = false; clearTimeout(timer); window.removeEventListener('resize', resize); };
     }, []);
     useEffect(() => {
-      if (!panelOpen && !view.queueOpen) return;
+      if (!panelOpen && !translateOpen && !view.queueOpen) return;
       const handlePanelKey = event => {
         if (event.isComposing || event.keyCode === 229) return;
         if (event.key === 'Escape') {
-          if (panelOpen && panelRef.current?.querySelector('.lyplus-amll-select[data-open="true"]')) return;
           event.preventDefault();
           event.stopImmediatePropagation();
-          closePanels();
-        } else if (panelOpen && event.key === 'Tab') {
-          const targets = [...(panelRef.current?.querySelectorAll('button:not(:disabled), input:not(:disabled), select:not(:disabled), summary, [tabindex="0"]') || [])].filter(element => element.getClientRects().length);
-          const first = targets[0], last = targets[targets.length - 1];
-          if (!first) { event.preventDefault(); panelRef.current?.focus(); return; }
-          if (!panelRef.current?.contains(document.activeElement) || (event.shiftKey ? document.activeElement === first : document.activeElement === last)) {
-            event.preventDefault(); (event.shiftKey ? last : first).focus();
-          }
+          if (panelOpen || translateOpen) closePopovers(true);
+          else closePanels(true);
         }
       };
       document.addEventListener('keydown', handlePanelKey, true);
-      if (panelOpen) closeButtonRef.current?.focus({ preventScroll: true });
       return () => document.removeEventListener('keydown', handlePanelKey, true);
-    }, [panelOpen, view.queueOpen]);
+    }, [panelOpen, translateOpen, view.queueOpen]);
     const toggleFullscreen = async () => {
       patchView({ fullscreenBusy: true });
       try {
@@ -1267,10 +1426,34 @@ export function createPlayer(host, options = {}) {
     const fullscreenIcon = exit => <svg viewBox="0 0 64 64" fill="none" aria-hidden="true">
       <path d={exit ? 'M24 13v11H13m27-11v11h11M13 40h11v11m16 0V40h11' : 'M24 13H13v11m27-11h11v11M13 40v11h11m16 0h11V40'} stroke="currentColor" strokeWidth="3.5" strokeLinecap="round" strokeLinejoin="round" />
     </svg>;
-    const closeIcon = <svg viewBox="0 0 20 20" fill="none" aria-hidden="true"><path d="m6 6 8 8M14 6l-8 8" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" /></svg>;
     const isEmpty = view.status !== 'ready';
     const preferredProvider = view.providerPreference || 'auto';
     const preferredUnavailable = preferredProvider !== 'auto' && !view.providers.includes(preferredProvider);
+    const hasTranslation = view.displayMode === 'translate' || view.displayMode === 'both';
+    const hasRomanization = view.displayMode === 'romanize' || view.displayMode === 'both';
+    const setDisplayMode = (nextMode) => {
+      patchView({ displayMode: nextMode });
+      (lastArgs?.[5] || options.setDisplayMode)?.(nextMode, song);
+    };
+    const toggleTranslation = () => {
+      const next = !hasTranslation;
+      setDisplayMode(next && hasRomanization ? 'both' : next ? 'translate' : hasRomanization ? 'romanize' : 'none');
+    };
+    const toggleRomanization = () => {
+      const next = !hasRomanization;
+      setDisplayMode(hasTranslation && next ? 'both' : hasTranslation ? 'translate' : next ? 'romanize' : 'none');
+    };
+    const translateButtonLabel = hasTranslation && hasRomanization
+      ? label('playerTranslationAndRomanization', 'Translation + romanization')
+      : hasTranslation ? label('playerTranslation', 'Translation')
+      : hasRomanization ? label('playerRomanization', 'Romanization')
+      : label('playerTranslation', 'Translation');
+    const currentSourceLabel = preferredProvider === 'auto'
+      ? (view.source || label('playerAutomatic', 'Automatic'))
+      : (view.providerNames?.[preferredProvider] || preferredProvider);
+    const backgroundStyleLabel = (view.backgroundRenderer || 'mesh') === 'titanium'
+      ? label('playerBackgroundTitanium', 'Titanium')
+      : label('playerBackgroundMesh', 'Mesh');
     const displayFeedback = view.displayFeedback || {};
     const secondaryStatus = [];
     const secondaryFallbacks = {
@@ -1290,8 +1473,8 @@ export function createPlayer(host, options = {}) {
       else if (state === 'unavailable') secondaryStatus.push({ kind, state, key: `player${kind === 'translation' ? 'Translation' : 'Romanization'}Unavailable` });
       else if (state === 'error') secondaryStatus.push({ kind, state, key: `player${kind === 'translation' ? 'Translation' : 'Romanization'}Error` });
     };
-    if (['translate', 'both'].includes(view.displayMode)) addSecondaryStatus('translation', view.translating ? 'loading' : displayFeedback.translation);
-    if (['romanize', 'both'].includes(view.displayMode)) addSecondaryStatus('romanization', displayFeedback.romanization);
+    if (hasTranslation) addSecondaryStatus('translation', view.translating ? 'loading' : displayFeedback.translation);
+    if (hasRomanization) addSecondaryStatus('romanization', displayFeedback.romanization);
     const queueTitle = label('playerQueue', 'Up next');
     const hasQueueItems = view.queue.items.length > 0;
     const queuePanel = <section id={PLAYER_QUEUE_PANEL_ID} className="lyplus-amll-queue-view" aria-labelledby={`${PLAYER_QUEUE_PANEL_ID}-heading`}>
@@ -1358,6 +1541,13 @@ export function createPlayer(host, options = {}) {
         }}
         controlThumbProps={{ buttonLabel: label('playerClose', 'Close') }}
         onAirPlayClick={() => command('airplay')}
+        menuButtonProps={{
+          'data-lyplus-menu-trigger': 'true',
+          'aria-haspopup': 'menu',
+          'aria-expanded': panelOpen,
+          'aria-label': label('playerSettings', 'Lyrics settings'),
+          title: label('playerSettings', 'Lyrics settings'),
+        }}
         favoriteButtonSlot={<ToggleIconButton
           className="lyplus-amll-favorite" checked={view.isFavorited === true}
           uncheckedIcon={<StarIcon />} checkedIcon={<StarFilledIcon />}
@@ -1372,81 +1562,256 @@ export function createPlayer(host, options = {}) {
           disabled={!!view.fullscreenBusy} onClick={toggleFullscreen}
         />}
       />
-      <input type="file" hidden ref={importInput} accept=".ttml,.xml,application/ttml+xml,application/xml,text/xml" aria-label={label('playerImportTTML', 'Import TTML')}
-        onChange={event => { const file = event.target.files?.[0]; event.target.value = ''; importTTML(file, importSong.current); }} />
-      {!view.connected && <div className="lyplus-amll-connection" role="status">{label('playerConnecting', 'Connecting to Apple Music…')}</div>}
-      {isEmpty && !hideLyrics && <div className="lyplus-amll-empty" role="status" data-hidden={view.queueOpen ? 'true' : undefined} aria-hidden={view.queueOpen || undefined} inert={view.queueOpen || undefined}>
-        {view.status === 'plain' ? <div className="lyplus-amll-plain">{view.plain?.map((line, index) => <p key={index} dir="auto">{line.text}{line.translation && <small>{line.translation}</small>}{line.romanization && <small>{line.romanization}</small>}</p>)}</div>
-          : <div><span className="lyplus-amll-empty-icon">♫</span><p>{view.status === 'loading' ? label('playerLoadingLyrics', 'Loading lyrics…') : view.status === 'error' ? label('playerNotFoundError', 'Unable to load lyrics') : label('playerSongNotFound', 'No lyrics available')}</p></div>}
-      </div>}
-      {visibleMenu && <div className="lyplus-amll-panel-layer" data-state={panelOpen ? 'open' : 'closing'} inert={!panelOpen} aria-hidden={!panelOpen || undefined}
-        onAnimationEnd={event => { if (!panelOpen && event.target === event.currentTarget) setRetainedMenu(false); }}
-        onClick={event => { if (panelOpen && event.target === event.currentTarget) closePanels(); }}>
-      <div className="lyplus-amll-settings" ref={panelRef} tabIndex="-1" role="dialog" aria-modal={panelOpen || undefined} aria-label={label('playerSettings', 'Lyrics settings')}>
-        <div className="lyplus-amll-settings-heading"><strong>{label('playerSettings', 'Lyrics settings')}</strong><button ref={closeButtonRef} type="button" aria-label={label('playerClose', 'Close')} onClick={() => closePanels()}>{closeIcon}</button></div>
-        <div className="lyplus-amll-panel-body">
-        <div className="lyplus-amll-settings-fields">
-        <div className="lyplus-amll-setting-row"><span>{label('playerDisplay', 'Display')}</span>
-          <PlayerSelect label={label('playerDisplay', 'Display')} value={view.displayMode} disabled={!panelOpen}
-            options={[
-              { value: 'none', label: label('playerOriginal', 'Original') },
-              { value: 'translate', label: label('playerTranslation', 'Translation') },
-              { value: 'romanize', label: label('playerRomanization', 'Romanization') },
-              { value: 'both', label: label('playerTranslationAndRomanization', 'Translation + romanization') },
-            ]}
-            onChange={value => { patchView({ displayMode: value }); (lastArgs?.[5] || options.setDisplayMode)?.(value, song); }} />
-        </div>
-        {secondaryStatus.length > 0 && <div className="lyplus-amll-feedback" role="status">
-          {secondaryStatus.map(item => <span key={`${item.kind}-${item.state}`}>{label(item.key, secondaryFallbacks[item.kind][item.state])}</span>)}
+      <MotionConfig reducedMotion={view.lightweight ? 'always' : 'user'}>
+        <motion.div
+          className="lyplus-amll-translate-dock"
+          initial={false}
+          animate={translateVisible ? { opacity: 1, scale: 1 } : { opacity: 0, scale: 0.88 }}
+          transition={POPOVER_SPRING}
+          data-hidden={!translateVisible ? 'true' : undefined}
+          aria-hidden={!translateVisible || undefined}
+          inert={!translateVisible || undefined}
+        >
+          <motion.button
+            ref={translateButtonRef}
+            type="button"
+            className="lyplus-amll-translate-trigger"
+            data-active={hasTranslation || hasRomanization ? 'true' : 'false'}
+            data-open={translateOpen ? 'true' : 'false'}
+            aria-haspopup="menu"
+            aria-expanded={translateOpen}
+            aria-label={translateButtonLabel}
+            title={translateButtonLabel}
+            whileHover={{ scale: 1.06 }}
+            whileTap={{ scale: 0.88 }}
+            transition={{ type: 'spring', stiffness: 520, damping: 28 }}
+            onClick={toggleTranslateMenu}
+          >
+            <AppleTranslateIcon />
+          </motion.button>
+          <AnimatePresence>
+            {translateOpen && <motion.div
+              key="translate-popover"
+              ref={translatePopoverRef}
+              className="lyplus-amll-popover lyplus-amll-translate-popover"
+              role="menu"
+              aria-label={label('playerDisplay', 'Display')}
+              style={{ transformOrigin: 'top right' }}
+              initial={{ opacity: 0, scale: 0.84, y: -6, filter: 'blur(6px)' }}
+              animate={{ opacity: 1, scale: 1, y: 0, filter: 'blur(0px)', transition: POPOVER_SPRING }}
+              exit={{ opacity: 0, scale: 0.9, y: -4, filter: 'blur(4px)', transition: POPOVER_EXIT }}
+            >
+              <div className="lyplus-amll-menu-group">
+                <button type="button" role="menuitemcheckbox" aria-checked={hasTranslation} className="lyplus-amll-menu-item lyplus-amll-menu-check-row" onClick={toggleTranslation}>
+                  <AnimatedCheck checked={hasTranslation} />
+                  <span className="lyplus-amll-menu-label">{label('playerTranslation', 'Translation')}</span>
+                </button>
+                <button type="button" role="menuitemcheckbox" aria-checked={hasRomanization} className="lyplus-amll-menu-item lyplus-amll-menu-check-row" onClick={toggleRomanization}>
+                  <AnimatedCheck checked={hasRomanization} />
+                  <span className="lyplus-amll-menu-label">{label('playerRomanization', 'Romanization')}</span>
+                </button>
+              </div>
+              <AnimatePresence initial={false}>
+                {secondaryStatus.length > 0 && <motion.div
+                  key="translate-status"
+                  className="lyplus-amll-menu-status-wrap"
+                  initial={{ height: 0, opacity: 0 }}
+                  animate={{ height: 'auto', opacity: 1 }}
+                  exit={{ height: 0, opacity: 0 }}
+                  transition={{ duration: 0.2, ease: [0.32, 0.72, 0, 1] }}
+                >
+                  <div className="lyplus-amll-menu-status" role="status">
+                    {secondaryStatus.map(item => <span key={`${item.kind}-${item.state}`} data-state={item.state}>{label(item.key, secondaryFallbacks[item.kind][item.state])}</span>)}
+                  </div>
+                </motion.div>}
+              </AnimatePresence>
+            </motion.div>}
+          </AnimatePresence>
+        </motion.div>
+        <input type="file" hidden ref={importInput} accept=".ttml,.xml,application/ttml+xml,application/xml,text/xml" aria-label={label('playerImportTTML', 'Import TTML')}
+          onChange={event => { const file = event.target.files?.[0]; event.target.value = ''; importTTML(file, importSong.current); }} />
+        {!view.connected && <div className="lyplus-amll-connection" role="status">{label('playerConnecting', 'Connecting to Apple Music…')}</div>}
+        {isEmpty && !hideLyrics && <div className="lyplus-amll-empty" role="status" data-hidden={view.queueOpen ? 'true' : undefined} aria-hidden={view.queueOpen || undefined} inert={view.queueOpen || undefined}>
+          {view.status === 'plain' ? <div className="lyplus-amll-plain">{view.plain?.map((line, index) => <p key={index} dir="auto">{line.text}{line.translation && <small>{line.translation}</small>}{line.romanization && <small>{line.romanization}</small>}</p>)}</div>
+            : <div><span className="lyplus-amll-empty-icon">♫</span><p>{view.status === 'loading' ? label('playerLoadingLyrics', 'Loading lyrics…') : view.status === 'error' ? label('playerNotFoundError', 'Unable to load lyrics') : label('playerSongNotFound', 'No lyrics available')}</p></div>}
         </div>}
-        <div className="lyplus-amll-setting-row"><span>{label('playerLyricsSource', 'Lyrics source')}</span>
-          <PlayerSelect label={label('playerLyricsSource', 'Lyrics source')} value={preferredProvider} disabled={!panelOpen || !!view.localLyricsAction}
-            options={[
-              { value: 'auto', label: `${label('playerAutomatic', 'Automatic')}${view.source ? ` · ${view.source}` : ''}` },
-              ...view.providers.map(provider => ({ value: provider, label: view.providerNames?.[provider] || provider })),
-              ...(preferredUnavailable ? [{ value: preferredProvider, label: `${view.providerNames?.[preferredProvider] || preferredProvider} · ${label('playerSourceUnavailable', 'currently unavailable')}`, disabled: true }] : []),
-            ]}
-            onChange={value => (lastArgs?.[8] || options.switchProvider)?.(value, song)} />
-        </div>
-        {preferredProvider !== 'auto' && view.provider !== preferredProvider && view.source && <div className="lyplus-amll-source-status">
-          <span>{label('playerCurrentSource', 'Current source')}: {view.source}</span>
-        </div>}
-        <label><span>{label('playerLyricsOffset', 'Lyrics offset (ms)')}</span><input type="number" min="-10000" max="10000" step="10" value={view.offset} onChange={event => setOffset(event.target.value)} /></label>
-        <label><span>{label('playerAnimatedBackground', 'Animated background')}</span><input type="checkbox" role="switch" checked={view.animated !== false} onChange={event => changeSettings({ appleMusicAMLLBackground: event.target.checked })} /></label>
-        <div className="lyplus-amll-setting-row"><span>{label('playerBackgroundRenderer', 'Background style')}</span>
-          <PlayerSelect label={label('playerBackgroundRenderer', 'Background style')} value={view.backgroundRenderer || 'mesh'} disabled={!panelOpen}
-            options={[
-              { value: 'mesh', label: label('playerBackgroundMesh', 'Mesh') },
-              { value: 'titanium', label: label('playerBackgroundTitanium', 'Titanium') },
-            ]}
-            onChange={value => changeSettings({ appleMusicAMLLBackgroundRenderer: value })} />
-        </div>
-        </div>
-        <div className="lyplus-amll-settings-actions"><button type="button" onClick={() => setOffset(0)}>{label('playerResetOffset', 'Reset offset')}</button><button type="button" disabled={!!view.localLyricsAction} onClick={() => (lastArgs?.[4] || options.reloadLyrics)?.(song, false, true)}>{label('playerReloadLyrics', 'Reload lyrics')}</button></div>
-        <div className="lyplus-amll-settings-actions">
-        {options.importTTML &&
-          <button type="button" disabled={!song?.appleId || !!view.localLyricsAction} onClick={() => { importSong.current = { ...song }; importInput.current?.click(); }}>{view.localLyricsAction === 'import' ? label('playerImportingTTML', 'Importing TTML…') : label('playerImportTTML', 'Import TTML')}</button>
-        }
-        <button type="button" disabled={!song?.appleId || !!view.downloadingNativeTTML} onClick={downloadNativeTTML}>{view.downloadingNativeTTML ? label('playerDownloadingNativeTTML', 'Fetching native TTML…') : label('playerExportNativeTTML', 'Export native TTML')}</button>
-        </div>
-        {options.importTTML && <p className="lyplus-amll-import-hint">{label('playerImportTTMLHint', 'Saved for this song · up to 2 MB')}</p>}
-        {options.removeLocalTTML && view.providers.includes('local') && <button type="button" disabled={!song?.appleId || !!view.localLyricsAction} onClick={removeLocalTTML}>{view.localLyricsAction === 'remove' ? label('playerRemovingLocalTTML', 'Removing…') : label('playerRemoveLocalTTML', 'Remove imported TTML')}</button>}
-        <button type="button" className="lyplus-amll-native-button" onClick={() => options.onFallback?.()}>{label('playerNativePlayer', 'Native player')}</button>
-        <details className="lyplus-amll-advanced">
-          <summary>{label('playerAdvanced', 'Advanced')}</summary>
-          <div className="lyplus-amll-advanced-content">
-            <button type="button" disabled={view.diagnosing} onClick={startDiagnostics}>{view.diagnosing ? label('playerDiagnosing', 'Recording stutter data; keep playing…') : label('playerDiagnose', 'Diagnose stutter (20 seconds)')}</button>
-            {view.diagnosticSummary && <div className="lyplus-amll-diagnostic-result">
-              <p>{label(view.diagnosticSummary.reason === 'complete' ? 'playerDiagnosticReady' : 'playerDiagnosticStopped', 'Recording finished; export the report')}
-                <br />{label('playerDiagnosticRate', 'Page callback rate')}: {view.diagnosticSummary.frames.callbackRateHz ?? '—'} Hz
-                <br />{label('playerDiagnosticSlow', 'Long intervals (>50ms)')}: {view.diagnosticSummary.frames.over50ms}</p>
-              <button type="button" onClick={exportDiagnostics}>{label('playerExportDiagnostics', 'Export diagnostic report')}</button>
-            </div>}
-          </div>
-        </details>
-        </div>
-      </div>
-      </div>}
+        <AnimatePresence>
+          {panelOpen && <motion.div
+            key="context-menu"
+            ref={menuPopoverRef}
+            className="lyplus-amll-popover lyplus-amll-context-menu"
+            role="menu"
+            aria-label={label('playerSettings', 'Lyrics settings')}
+            style={{
+              left: menuLayout.left,
+              top: menuLayout.top,
+              bottom: menuLayout.bottom,
+              transformOrigin: `${menuLayout.originX} ${menuLayout.originY}`,
+            }}
+            initial={{ opacity: 0, scale: 0.86, y: menuLayout.side === 'above' ? 8 : -8, filter: 'blur(6px)' }}
+            animate={{ opacity: 1, scale: 1, y: 0, filter: 'blur(0px)', transition: POPOVER_SPRING }}
+            exit={{ opacity: 0, scale: 0.91, y: menuLayout.side === 'above' ? 5 : -5, filter: 'blur(4px)', transition: POPOVER_EXIT }}
+          >
+            <AnimatedMenuBody pageKey={view.menuPage} direction={view.menuDirection} maxHeight={menuLayout.maxHeight}>
+              {view.menuPage === 'main' && <>
+                <div className="lyplus-amll-menu-group">
+                  <button type="button" role="menuitem" className="lyplus-amll-menu-item lyplus-amll-menu-nav" disabled={!!view.localLyricsAction} onClick={() => navigateMenu('source', 1)}>
+                    <span className="lyplus-amll-menu-label">{label('playerLyricsSource', 'Lyrics source')}</span>
+                    <span className="lyplus-amll-menu-trailing">
+                      <span className="lyplus-amll-menu-value">{currentSourceLabel}</span>
+                      <span className="lyplus-amll-menu-chevron">{MENU_ICONS.chevronRight}</span>
+                    </span>
+                  </button>
+                  <button type="button" role="menuitem" className="lyplus-amll-menu-item lyplus-amll-menu-nav" onClick={() => navigateMenu('offset', 1)}>
+                    <span className="lyplus-amll-menu-label">{label('playerLyricsOffset', 'Lyrics offset (ms)')}</span>
+                    <span className="lyplus-amll-menu-trailing">
+                      <span className="lyplus-amll-menu-value lyplus-amll-menu-num">{view.offset > 0 ? `+${view.offset}` : view.offset} ms</span>
+                      <span className="lyplus-amll-menu-chevron">{MENU_ICONS.chevronRight}</span>
+                    </span>
+                  </button>
+                  <button type="button" role="menuitem" className="lyplus-amll-menu-item lyplus-amll-menu-reload" disabled={!!view.localLyricsAction} onClick={() => { closePopovers(false); (lastArgs?.[4] || options.reloadLyrics)?.(song, false, true); }}>
+                    <span className="lyplus-amll-menu-label">{label('playerReloadLyrics', 'Reload lyrics')}</span>
+                    <span className="lyplus-amll-menu-icon">{MENU_ICONS.reload}</span>
+                  </button>
+                </div>
+                <div className="lyplus-amll-menu-group">
+                  <button type="button" role="menuitemcheckbox" aria-checked={view.animated !== false} className="lyplus-amll-menu-item" onClick={() => changeSettings({ appleMusicAMLLBackground: !(view.animated !== false) })}>
+                    <span className="lyplus-amll-menu-label">{label('playerAnimatedBackground', 'Animated background')}</span>
+                    <AnimatedCheck checked={view.animated !== false} />
+                  </button>
+                  <button type="button" role="menuitem" className="lyplus-amll-menu-item lyplus-amll-menu-nav" onClick={() => navigateMenu('background', 1)}>
+                    <span className="lyplus-amll-menu-label">{label('playerBackgroundRenderer', 'Background style')}</span>
+                    <span className="lyplus-amll-menu-trailing">
+                      <span className="lyplus-amll-menu-value">{backgroundStyleLabel}</span>
+                      <span className="lyplus-amll-menu-chevron">{MENU_ICONS.chevronRight}</span>
+                    </span>
+                  </button>
+                </div>
+                <div className="lyplus-amll-menu-group">
+                  {options.importTTML && <button type="button" role="menuitem" className="lyplus-amll-menu-item" disabled={!song?.appleId || !!view.localLyricsAction} title={label('playerImportTTMLHint', 'Saved for this song · up to 2 MB')} onClick={() => { importSong.current = { ...song }; importInput.current?.click(); }}>
+                    <span className="lyplus-amll-menu-label">{view.localLyricsAction === 'import' ? label('playerImportingTTML', 'Importing TTML…') : label('playerImportTTML', 'Import TTML')}</span>
+                    <span className="lyplus-amll-menu-icon">{MENU_ICONS.importFile}</span>
+                  </button>}
+                  {options.removeLocalTTML && view.providers.includes('local') && <button type="button" role="menuitem" className="lyplus-amll-menu-item lyplus-amll-menu-item-danger" disabled={!song?.appleId || !!view.localLyricsAction} onClick={removeLocalTTML}>
+                    <span className="lyplus-amll-menu-label">{view.localLyricsAction === 'remove' ? label('playerRemovingLocalTTML', 'Removing…') : label('playerRemoveLocalTTML', 'Remove imported TTML')}</span>
+                    <span className="lyplus-amll-menu-icon"><TrashIcon /></span>
+                  </button>}
+                  <button type="button" role="menuitem" className="lyplus-amll-menu-item" disabled={!song?.appleId || !!view.downloadingNativeTTML} onClick={downloadNativeTTML}>
+                    <span className="lyplus-amll-menu-label">{view.downloadingNativeTTML ? label('playerDownloadingNativeTTML', 'Fetching native TTML…') : label('playerExportNativeTTML', 'Export native TTML')}</span>
+                    <span className="lyplus-amll-menu-icon">{MENU_ICONS.exportFile}</span>
+                  </button>
+                </div>
+                <div className="lyplus-amll-menu-group">
+                  <button type="button" role="menuitem" className="lyplus-amll-menu-item" onClick={() => { closePopovers(false); options.onFallback?.(); }}>
+                    <span className="lyplus-amll-menu-label">{label('playerNativePlayer', 'Native player')}</span>
+                    <span className="lyplus-amll-menu-icon">{MENU_ICONS.nativePlayer}</span>
+                  </button>
+                  <button type="button" role="menuitem" className="lyplus-amll-menu-item lyplus-amll-menu-nav" onClick={() => navigateMenu('advanced', 1)}>
+                    <span className="lyplus-amll-menu-label">{label('playerAdvanced', 'Advanced')}</span>
+                    <span className="lyplus-amll-menu-chevron">{MENU_ICONS.chevronRight}</span>
+                  </button>
+                </div>
+              </>}
+              {view.menuPage === 'source' && <>
+                <button type="button" className="lyplus-amll-menu-back" onClick={() => navigateMenu('main', -1)}>
+                  <span className="lyplus-amll-menu-chevron">{MENU_ICONS.chevronLeft}</span>
+                  <span>{label('playerLyricsSource', 'Lyrics source')}</span>
+                </button>
+                <div className="lyplus-amll-menu-group">
+                  {[
+                    { value: 'auto', label: label('playerAutomatic', 'Automatic'), detail: view.source || '' },
+                    ...view.providers.map(provider => ({ value: provider, label: view.providerNames?.[provider] || provider, detail: '' })),
+                    ...(preferredUnavailable ? [{ value: preferredProvider, label: view.providerNames?.[preferredProvider] || preferredProvider, detail: label('playerSourceUnavailable', 'currently unavailable'), disabled: true }] : []),
+                  ].map(option => <button
+                    key={option.value}
+                    type="button"
+                    role="menuitemradio"
+                    aria-checked={preferredProvider === option.value}
+                    disabled={option.disabled || !!view.localLyricsAction}
+                    className="lyplus-amll-menu-item lyplus-amll-menu-check-row"
+                    onClick={() => { if (!option.disabled && option.value !== preferredProvider) (lastArgs?.[8] || options.switchProvider)?.(option.value, song); }}
+                  >
+                    <AnimatedCheck checked={preferredProvider === option.value} />
+                    <span className="lyplus-amll-menu-stack">
+                      <span className="lyplus-amll-menu-label">{option.label}</span>
+                      {option.detail && <small className="lyplus-amll-menu-sub">{option.detail}</small>}
+                    </span>
+                  </button>)}
+                </div>
+                {preferredProvider !== 'auto' && view.provider !== preferredProvider && view.source && <div className="lyplus-amll-menu-status">
+                  <span>{label('playerCurrentSource', 'Current source')}: {view.source}</span>
+                </div>}
+              </>}
+              {view.menuPage === 'offset' && <>
+                <button type="button" className="lyplus-amll-menu-back" onClick={() => navigateMenu('main', -1)}>
+                  <span className="lyplus-amll-menu-chevron">{MENU_ICONS.chevronLeft}</span>
+                  <span>{label('playerLyricsOffset', 'Lyrics offset (ms)')}</span>
+                </button>
+                <div className="lyplus-amll-menu-group">
+                  <div className="lyplus-amll-offset-row">
+                    <button type="button" className="lyplus-amll-offset-btn" aria-label="-100 ms" onClick={() => setOffset(view.offset - 100)}>{MENU_ICONS.minus}</button>
+                    <label className="lyplus-amll-offset-input">
+                      <input type="number" min="-10000" max="10000" step="10" value={view.offset} aria-label={label('playerLyricsOffset', 'Lyrics offset (ms)')} onChange={event => setOffset(event.target.value)} />
+                      <span>ms</span>
+                    </label>
+                    <button type="button" className="lyplus-amll-offset-btn" aria-label="+100 ms" onClick={() => setOffset(view.offset + 100)}>{MENU_ICONS.plus}</button>
+                  </div>
+                  <button type="button" role="menuitem" className="lyplus-amll-menu-item lyplus-amll-menu-reload" disabled={view.offset === 0} onClick={() => setOffset(0)}>
+                    <span className="lyplus-amll-menu-label">{label('playerResetOffset', 'Reset offset')}</span>
+                    <span className="lyplus-amll-menu-icon">{MENU_ICONS.reload}</span>
+                  </button>
+                </div>
+              </>}
+              {view.menuPage === 'background' && <>
+                <button type="button" className="lyplus-amll-menu-back" onClick={() => navigateMenu('main', -1)}>
+                  <span className="lyplus-amll-menu-chevron">{MENU_ICONS.chevronLeft}</span>
+                  <span>{label('playerBackgroundRenderer', 'Background style')}</span>
+                </button>
+                <div className="lyplus-amll-menu-group">
+                  {[
+                    { value: 'mesh', label: label('playerBackgroundMesh', 'Mesh') },
+                    { value: 'titanium', label: label('playerBackgroundTitanium', 'Titanium') },
+                  ].map(option => {
+                    const selected = (view.backgroundRenderer || 'mesh') === option.value;
+                    return <button
+                      key={option.value}
+                      type="button"
+                      role="menuitemradio"
+                      aria-checked={selected}
+                      className="lyplus-amll-menu-item lyplus-amll-menu-check-row"
+                      onClick={() => { if (!selected) changeSettings({ appleMusicAMLLBackgroundRenderer: option.value }); }}
+                    >
+                      <AnimatedCheck checked={selected} />
+                      <span className="lyplus-amll-menu-label">{option.label}</span>
+                    </button>;
+                  })}
+                </div>
+              </>}
+              {view.menuPage === 'advanced' && <>
+                <button type="button" className="lyplus-amll-menu-back" onClick={() => navigateMenu('main', -1)}>
+                  <span className="lyplus-amll-menu-chevron">{MENU_ICONS.chevronLeft}</span>
+                  <span>{label('playerAdvanced', 'Advanced')}</span>
+                </button>
+                <div className="lyplus-amll-menu-group">
+                  <button type="button" role="menuitem" className="lyplus-amll-menu-item" disabled={view.diagnosing} onClick={startDiagnostics}>
+                    <span className="lyplus-amll-menu-label">{view.diagnosing ? label('playerDiagnosing', 'Recording stutter data; keep playing…') : label('playerDiagnose', 'Diagnose stutter (20 seconds)')}</span>
+                  </button>
+                  {view.diagnosticSummary && <>
+                    <div className="lyplus-amll-menu-metrics">
+                      <div><span>{label('playerDiagnosticRate', 'Page callback rate')}</span><strong>{view.diagnosticSummary.frames.callbackRateHz ?? '—'} Hz</strong></div>
+                      <div><span>{label('playerDiagnosticSlow', 'Long intervals (>50ms)')}</span><strong>{view.diagnosticSummary.frames.over50ms}</strong></div>
+                    </div>
+                    <button type="button" role="menuitem" className="lyplus-amll-menu-item" onClick={exportDiagnostics}>
+                      <span className="lyplus-amll-menu-label">{label('playerExportDiagnostics', 'Export diagnostic report')}</span>
+                      <span className="lyplus-amll-menu-icon">{MENU_ICONS.exportFile}</span>
+                    </button>
+                  </>}
+                </div>
+              </>}
+            </AnimatedMenuBody>
+          </motion.div>}
+        </AnimatePresence>
+      </MotionConfig>
       {view.toast && <div className="lyplus-amll-toast" role="status">{view.toast}</div>}
     </div>;
     return <div className="lyplus-presentation" data-presentation={view.presentation}>
@@ -1470,12 +1835,18 @@ export function createPlayer(host, options = {}) {
         lastQueueRevision = state.queueRevision;
         if (store.get(viewAtom).queueOpen) refreshQueue();
       }
-      if (!state.isPlaying) diagnostics.finish('paused');
+      if (!state.isPlaying) {
+        store.set(lyricPlaybackReadyAtom, false);
+        diagnostics.finish('paused');
+      }
       if (!store.get(viewAtom).connected) patchView({ connected: true });
       const hasSample = Number.isFinite(state.sampledAt)
         && Number.isSafeInteger(state.sampleSequence) && Number.isSafeInteger(state.timelineRevision);
       if (hasSample) updateTick(state.currentTime, state);
-      else updateTick(state.currentTime);
+      else {
+        updateTick(state.currentTime);
+        if (state.isPlaying) store.set(lyricPlaybackReadyAtom, true);
+      }
       store.set(data.musicPlayingAtom, !!state.isPlaying);
       if (Number.isFinite(state.duration)) store.set(data.musicDurationAtom, Math.max(0, state.duration * 1000));
       if (Number.isFinite(state.volume) && store.get(data.musicVolumeAtom) !== state.volume) store.set(data.musicVolumeAtom, state.volume);

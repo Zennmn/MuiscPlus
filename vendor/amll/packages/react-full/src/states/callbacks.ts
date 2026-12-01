@@ -30,9 +30,9 @@ export const onClickAudioQualityTagAtom: PrimitiveAtom<Callback<[], void>> =
 /**
  * 点击菜单按钮时触发
  */
-export const onRequestOpenMenuAtom: PrimitiveAtom<Callback<[], void>> = atom(
-	c(() => {}),
-);
+export const onRequestOpenMenuAtom: PrimitiveAtom<
+	Callback<[event?: React.MouseEvent<HTMLButtonElement>], void>
+> = atom(c(() => {}));
 
 /**
  * 点击暂停或播放按钮时触发

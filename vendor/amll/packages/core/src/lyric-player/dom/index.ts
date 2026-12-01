@@ -217,8 +217,8 @@ export class DomLyricPlayer extends LyricPlayerBase {
 		}
 	}
 
-	override resume(): void {
-		super.resume();
+	override resume(realignAnimations = false): void {
+		super.resume(realignAnimations);
 		this.element.classList.add(styles.playing);
 		for (const group of this.currentLyricGroups) {
 			group.mainLine.resume();
