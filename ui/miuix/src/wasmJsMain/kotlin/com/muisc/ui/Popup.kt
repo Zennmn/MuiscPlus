@@ -27,13 +27,14 @@ import androidx.compose.ui.unit.dp
 import top.yukonga.miuix.kmp.basic.Button
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.Card
-import top.yukonga.miuix.kmp.basic.DropdownEntry
-import top.yukonga.miuix.kmp.basic.DropdownItem
 import top.yukonga.miuix.kmp.basic.Scaffold
 import top.yukonga.miuix.kmp.basic.SmallTitle
-import top.yukonga.miuix.kmp.basic.TabRow
 import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.menu.OverlayDropdownMenu
+import top.yukonga.miuix.kmp.blur.LayerBackdrop
+import top.yukonga.miuix.kmp.blur.layerBackdrop
+import top.yukonga.miuix.kmp.blur.rememberLayerBackdrop
+import top.yukonga.miuix.kmp.glass.GlassDropdownPreference
+import top.yukonga.miuix.kmp.glass.GlassSegmentedTabRow
 import top.yukonga.miuix.kmp.preference.SwitchPreference
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.theme.darkColorScheme
@@ -107,6 +108,8 @@ fun MuiscPopup(
     }
 
     MiuixTheme(colors = colors) {
+        val surface = MiuixTheme.colorScheme.surface
+        val backdrop = rememberLayerBackdrop(backgroundColor = surface)
         var selectedTab by remember { mutableIntStateOf(0) }
         val tabLabels = listOf(
             tr(translate, "tabPlayback", "Playback"),
@@ -118,12 +121,12 @@ fun MuiscPopup(
             topBar = {
                 Column {
                     Row(
-                        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp),
                         horizontalArrangement = Arrangement.spacedBy(12.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        BrandMark(Modifier.size(40.dp))
-                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        BrandMark(Modifier.size(36.dp))
+                        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                             Text(
                                 text = tr(translate, "popupTitle", "Muisc+ Settings"),
                                 style = MiuixTheme.textStyles.headline1,
@@ -140,11 +143,14 @@ fun MuiscPopup(
                             )
                         }
                     }
-                    TabRow(
+                    GlassSegmentedTabRow(
                         tabs = tabLabels,
-                        selectedTabIndex = selectedTab,
-                        onTabSelected = { selectedTab = it },
-                        modifier = Modifier.padding(horizontal = 12.dp),
+                        selectedIndex = selectedTab,
+                        onSelect = { selectedTab = it },
+                        backdrop = backdrop,
+                        modifier = Modifier.align(Alignment.CenterHorizontally)
+                            .padding(horizontal = 12.dp, vertical = 2.dp),
+                        shadow = null,
                     )
                 }
             },
@@ -156,24 +162,27 @@ fun MuiscPopup(
                 )
             },
             contentWindowInsets = WindowInsets(0, 0, 0, 0),
-            containerColor = MiuixTheme.colorScheme.surface,
+            containerColor = surface,
         ) { contentPadding ->
-            when (selectedTab) {
-                0 -> PlaybackTab(
-                    state = state,
-                    translate = translate,
-                    onBooleanChange = onBooleanChange,
-                    onStringChange = onStringChange,
-                    contentPadding = contentPadding,
-                )
+            Box(Modifier.fillMaxSize().layerBackdrop(backdrop).background(surface)) {
+                when (selectedTab) {
+                    0 -> PlaybackTab(
+                        state = state,
+                        translate = translate,
+                        onBooleanChange = onBooleanChange,
+                        onStringChange = onStringChange,
+                        contentPadding = contentPadding,
+                        backdrop = backdrop,
+                    )
 
-                else -> CacheTab(
-                    state = state,
-                    translate = translate,
-                    onCacheRefresh = onCacheRefresh,
-                    onCacheClear = onCacheClear,
-                    contentPadding = contentPadding,
-                )
+                    else -> CacheTab(
+                        state = state,
+                        translate = translate,
+                        onCacheRefresh = onCacheRefresh,
+                        onCacheClear = onCacheClear,
+                        contentPadding = contentPadding,
+                    )
+                }
             }
         }
     }
@@ -186,6 +195,7 @@ private fun PlaybackTab(
     onBooleanChange: (String, Boolean) -> Unit,
     onStringChange: (String, String) -> Unit,
     contentPadding: PaddingValues,
+    backdrop: LayerBackdrop,
 ) {
     LazyColumn(
         modifier = Modifier
@@ -222,6 +232,7 @@ private fun PlaybackTab(
                 )
                 GroupDivider()
                 SettingDropdown(
+                    backdrop = backdrop,
                     titleKey = "labelLyricsDisplayMode",
                     titleFallback = "Lyrics display mode",
                     selectedValue = state.appleMusicDisplayMode,
@@ -231,6 +242,7 @@ private fun PlaybackTab(
                 )
                 GroupDivider()
                 SettingDropdown(
+                    backdrop = backdrop,
                     titleKey = "settingTitleCorrection",
                     titleFallback = "Song title correction",
                     selectedValue = state.appleMusicTitleCorrection,
@@ -246,6 +258,7 @@ private fun PlaybackTab(
         item {
             PreferenceCard {
                 SettingDropdown(
+                    backdrop = backdrop,
                     titleKey = "labelLargerTextModeShort",
                     titleFallback = "Larger text",
                     selectedValue = state.largerTextMode,
@@ -394,6 +407,7 @@ private fun GroupDivider() {
 
 @Composable
 private fun SettingDropdown(
+    backdrop: LayerBackdrop,
     titleKey: String,
     titleFallback: String,
     selectedValue: String,
@@ -401,26 +415,16 @@ private fun SettingDropdown(
     translate: (String, String) -> String,
     onSelected: (String) -> Unit,
 ) {
-    val localizedOptions = options.map { option ->
-        option to tr(translate, option.translationKey, option.fallback)
-    }
-    val selectedLabel = localizedOptions
-        .firstOrNull { (option, _) -> option.value == selectedValue }
-        ?.second
-        ?: selectedValue
-
-    OverlayDropdownMenu(
-        entry = DropdownEntry(
-            items = localizedOptions.map { (option, label) ->
-                DropdownItem(
-                    text = label,
-                    selected = option.value == selectedValue,
-                    onClick = { onSelected(option.value) },
-                )
-            },
-        ),
+    val labels = options.map { tr(translate, it.translationKey, it.fallback) }
+    val selectedIndex = options.indexOfFirst { it.value == selectedValue }
+    GlassDropdownPreference(
+        backdrop = backdrop,
+        items = labels,
+        selectedIndex = selectedIndex,
         title = tr(translate, titleKey, titleFallback),
-        summary = selectedLabel,
+        summary = labels.getOrNull(selectedIndex) ?: selectedValue,
+        showValue = false,
+        onSelectedIndexChange = { index -> onSelected(options[index].value) },
     )
 }
 
@@ -458,13 +462,13 @@ private fun PopupFooter(
             .fillMaxWidth()
             .background(MiuixTheme.colorScheme.surface)
             .padding(horizontal = 12.dp, vertical = 8.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         if (status.isNotBlank()) {
             Card(
                 modifier = Modifier.fillMaxWidth(),
-                insideMargin = PaddingValues(12.dp),
+                insideMargin = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
             ) {
                 Text(
                     text = status,

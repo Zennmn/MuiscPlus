@@ -238,28 +238,6 @@ fun rememberMuiscImportedFontState(
     return state
 }
 
-/**
- * Renders [content] only when the real imported font bytes are ready. Use the idle, loading, and
- * failed slots for localized status UI; this prevents the default-font sample from masquerading as
- * the selected player font.
- */
-@Composable
-fun MuiscImportedFontPreview(
-    bytesBase64: String?,
-    identity: String,
-    idle: @Composable () -> Unit,
-    loading: @Composable () -> Unit,
-    failed: @Composable (MuiscImportedFontError) -> Unit,
-    content: @Composable (FontFamily) -> Unit,
-) {
-    when (val state = rememberMuiscImportedFontState(bytesBase64, identity)) {
-        MuiscImportedFontState.NoFont -> idle()
-        MuiscImportedFontState.Loading -> loading()
-        is MuiscImportedFontState.Ready -> content(state.family)
-        is MuiscImportedFontState.Failed -> failed(state.reason)
-    }
-}
-
 private fun decodeImportedFont(encoded: String, identity: String): MuiscImportedFontState {
     val bytes = runCatching { Base64.decode(encoded) }.getOrNull()
         ?: return MuiscImportedFontState.Failed(MuiscImportedFontError.InvalidBase64)

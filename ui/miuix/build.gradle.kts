@@ -1,12 +1,16 @@
 import org.jetbrains.kotlin.gradle.ExperimentalWasmDsl
-import org.jetbrains.kotlin.gradle.targets.js.nodejs.NodeJsEnvSpec
-import org.jetbrains.kotlin.gradle.targets.js.nodejs.NodeJsPlugin
+import org.jetbrains.kotlin.gradle.targets.wasm.nodejs.WasmNodeJsEnvSpec
+import org.jetbrains.kotlin.gradle.targets.wasm.nodejs.WasmNodeJsPlugin
 
 plugins {
-    kotlin("multiplatform") version "2.4.20"
-    id("org.jetbrains.compose") version "1.12.0"
-    id("org.jetbrains.kotlin.plugin.compose") version "2.4.20"
+    kotlin("multiplatform") version "2.5.0"
+    id("org.jetbrains.compose") version "1.13.0"
+    id("org.jetbrains.kotlin.plugin.compose") version "2.5.0"
 }
+
+val composeVersion = "1.13.0"
+// The local Miuix fork is published with -Prc=05.
+val miuixVersion = "0.9.5-rc05"
 
 kotlin {
     @OptIn(ExperimentalWasmDsl::class)
@@ -23,17 +27,18 @@ kotlin {
 
     sourceSets {
         commonMain.dependencies {
-            implementation("org.jetbrains.compose.runtime:runtime:1.12.0")
-            implementation("org.jetbrains.compose.foundation:foundation:1.12.0")
-            implementation("org.jetbrains.compose.ui:ui:1.12.0")
-            implementation("org.jetbrains.compose.components:components-resources:1.12.0")
+            implementation("org.jetbrains.compose.runtime:runtime:$composeVersion")
+            implementation("org.jetbrains.compose.foundation:foundation:$composeVersion")
+            implementation("org.jetbrains.compose.ui:ui:$composeVersion")
+            implementation("org.jetbrains.compose.components:components-resources:$composeVersion")
 
-            // Version-pinned Miuix Central release matching the local source's
-            // BuildConfig.LIBRARY_VERSION. Gradle selects the -wasm-js artifacts.
-            implementation("top.yukonga.miuix.kmp:miuix-ui:0.9.4")
-            implementation("top.yukonga.miuix.kmp:miuix-preference:0.9.4")
-            implementation("top.yukonga.miuix.kmp:miuix-icons:0.9.4")
-            implementation("top.yukonga.miuix.kmp:miuix-squircle:0.9.4")
+            implementation("top.yukonga.miuix.kmp:miuix-ui:$miuixVersion")
+            implementation("top.yukonga.miuix.kmp:miuix-preference:$miuixVersion")
+            implementation("top.yukonga.miuix.kmp:miuix-icons-symbol:$miuixVersion")
+            implementation("top.yukonga.miuix.kmp:miuix-squircle:$miuixVersion")
+            implementation("top.yukonga.miuix.kmp:miuix-material:$miuixVersion")
+            implementation("top.yukonga.miuix.kmp:miuix-blur:$miuixVersion")
+            implementation("top.yukonga.miuix.kmp:miuix-glass:$miuixVersion")
         }
     }
 }
@@ -44,6 +49,6 @@ compose.resources {
 
 // Reuse the installed Node.js instead of downloading a second toolchain into
 // Gradle's user cache.
-plugins.withType<NodeJsPlugin> {
-    the<NodeJsEnvSpec>().download = false
+plugins.withType<WasmNodeJsPlugin> {
+    the<WasmNodeJsEnvSpec>().download = false
 }

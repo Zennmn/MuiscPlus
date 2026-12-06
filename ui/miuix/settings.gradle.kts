@@ -8,6 +8,9 @@ pluginManagement {
 
 dependencyResolutionManagement {
     repositories {
+        mavenLocal {
+            content { includeGroup("top.yukonga.miuix.kmp") }
+        }
         google()
         mavenCentral()
     }

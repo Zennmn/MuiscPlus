@@ -28,6 +28,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -75,20 +76,26 @@ import top.yukonga.miuix.kmp.basic.Button
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.CardDefaults
+import top.yukonga.miuix.kmp.basic.HorizontalDivider
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.IconButton
 import top.yukonga.miuix.kmp.basic.Surface
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextButton
+import top.yukonga.miuix.kmp.blur.LayerBackdrop
+import top.yukonga.miuix.kmp.glass.GlassDialog
+import top.yukonga.miuix.kmp.glass.GlassDialogButton
+import top.yukonga.miuix.kmp.glass.GlassDialogButtonRole
+import top.yukonga.miuix.kmp.glass.GlassDropdownPreference
 import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.extended.Add
-import top.yukonga.miuix.kmp.icon.extended.ChevronForward
-import top.yukonga.miuix.kmp.icon.extended.Close
-import top.yukonga.miuix.kmp.icon.extended.Delete
-import top.yukonga.miuix.kmp.overlay.OverlayDialog
-import top.yukonga.miuix.kmp.preference.OverlayDropdownPreference
+import top.yukonga.miuix.kmp.icon.symbol.Add
+import top.yukonga.miuix.kmp.icon.symbol.ChevronForward
+import top.yukonga.miuix.kmp.icon.symbol.Close1
+import top.yukonga.miuix.kmp.icon.symbol.Delete
 import top.yukonga.miuix.kmp.preference.SwitchPreference
 import top.yukonga.miuix.kmp.squircle.squircleBorder
+import top.yukonga.miuix.kmp.symbol.SymbolWeights
+import top.yukonga.miuix.kmp.symbol.toImageVector
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /** Browser operations required by the playback, source, and local lyric pages. */
@@ -111,13 +118,15 @@ private val fallbackLyricsSources = listOf("netease", "kugou", "qq", "soda")
 private data class Choice(val value: String, val label: String)
 
 /** Playback and appearance settings backed entirely by [SettingsState] and [SettingsActions]. */
-@Composable
-fun PlaybackSection(
+fun LazyListScope.PlaybackSection(
     state: SettingsState,
     tr: (String, String) -> String,
     actions: SettingsActions,
+    backdrop: LayerBackdrop,
+    fontPreview: MuiscImportedFontState,
+    fontReadError: String,
 ) {
-    SettingsPage {
+    item(key = "playback-player") {
         SettingsCategory(title = tr("categoryApplePlayer", "Apple Music player"), insideMargin = PaddingValues(0.dp)) {
             ToggleSetting(
                 title = tr("settingEnableExtension", "Enable Muisc+"),
@@ -125,6 +134,7 @@ fun PlaybackSection(
                 checked = state.enabled("isEnabled", true),
                 onCheckedChange = { actions.set("isEnabled", it.toString()) },
             )
+            SettingsDivider()
             ToggleSetting(
                 title = tr("settingUseAMLLPlayer", "Use AMLL lyrics player"),
                 description = tr(
@@ -134,6 +144,7 @@ fun PlaybackSection(
                 checked = state.enabled("appleMusicAMLL", true),
                 onCheckedChange = { actions.set("appleMusicAMLL", it.toString()) },
             )
+            SettingsDivider()
             ToggleSetting(
                 title = tr("settingAnimatedLyricsBackground", "Animated lyrics background"),
                 description = tr(
@@ -143,46 +154,50 @@ fun PlaybackSection(
                 checked = state.enabled("appleMusicAMLLBackground", true),
                 onCheckedChange = { actions.set("appleMusicAMLLBackground", it.toString()) },
             )
+            SettingsDivider()
+            val displayChoices = remember(tr) {
+                listOf(
+                    Choice("none", tr("optionDisplayOriginal", "Original lyrics")),
+                    Choice("translate", tr("optionDisplayTranslation", "Translation")),
+                    Choice("romanize", tr("optionDisplayTransliteration", "Transliteration")),
+                    Choice("both", tr("optionDisplayBoth", "Translation + transliteration")),
+                )
+            }
             ChoiceSetting(
+                backdrop = backdrop,
                 title = tr("labelLyricsDisplayMode", "Lyrics display mode"),
                 description = tr(
                     "descLyricsDisplayMode",
                     "Default for translation and transliteration. The player menu offers the same choice.",
                 ),
-                value = allowedValue(
-                    state.value("appleMusicDisplayMode"),
-                    listOf("none", "translate", "romanize", "both"),
-                    "none",
-                ),
-                choices = listOf(
-                    Choice("none", tr("optionDisplayOriginal", "Original lyrics")),
-                    Choice("translate", tr("optionDisplayTranslation", "Translation")),
-                    Choice("romanize", tr("optionDisplayTransliteration", "Transliteration")),
-                    Choice("both", tr("optionDisplayBoth", "Translation + transliteration")),
-                ),
+                value = state.value("appleMusicDisplayMode"),
+                choices = displayChoices,
                 onSelected = { actions.set("appleMusicDisplayMode", it) },
             )
+            SettingsDivider()
+            val correctionChoices = remember(tr) {
+                listOf(
+                    Choice("off", tr("titleCorrectionOff", "Off")),
+                    Choice("original", tr("titleCorrectionOriginal", "Use the song's original region")),
+                    Choice("cn", tr("titleCorrectionChina", "Use mainland China")),
+                    Choice("jp", tr("titleCorrectionJapan", "Use Japan")),
+                )
+            }
             ChoiceSetting(
+                backdrop = backdrop,
                 title = tr("settingTitleCorrection", "Song title correction"),
                 description = tr(
                     "descTitleCorrection",
                     "Show the title, artist, and album in the selected Apple Music region.",
                 ),
-                value = allowedValue(
-                    state.value("appleMusicTitleCorrection"),
-                    listOf("off", "original", "cn", "jp"),
-                    "off",
-                ),
-                choices = listOf(
-                    Choice("off", tr("titleCorrectionOff", "Off")),
-                    Choice("original", tr("titleCorrectionOriginal", "Use the song's original region")),
-                    Choice("cn", tr("titleCorrectionChina", "Use mainland China")),
-                    Choice("jp", tr("titleCorrectionJapan", "Use Japan")),
-                ),
+                value = state.value("appleMusicTitleCorrection"),
+                choices = correctionChoices,
                 onSelected = { actions.set("appleMusicTitleCorrection", it) },
             )
         }
+    }
 
+    item(key = "playback-text") {
         SettingsCategory(title = tr("categoryTextDisplay", "Text display"), insideMargin = PaddingValues(0.dp)) {
             ToggleSetting(
                 title = tr("settingWordByWord", "Word-by-word highlighting"),
@@ -193,23 +208,25 @@ fun PlaybackSection(
                 checked = state.enabled("wordByWord", true),
                 onCheckedChange = { actions.set("wordByWord", it.toString()) },
             )
+            SettingsDivider()
+            val largerTextChoices = remember(tr) {
+                listOf(
+                    Choice("lyrics", tr("optionLyrics", "Lyrics")),
+                    Choice("romanization", tr("optionPronunciation", "Pronunciation")),
+                )
+            }
             ChoiceSetting(
+                backdrop = backdrop,
                 title = tr("labelLargerTextMode", "Larger text: pronunciation or lyrics"),
                 description = tr(
                     "descLargerTextMode",
                     "Choose which line becomes visually larger when lyrics and pronunciation are both shown.",
                 ),
-                value = allowedValue(
-                    state.value("largerTextMode"),
-                    listOf("lyrics", "romanization"),
-                    "lyrics",
-                ),
-                choices = listOf(
-                    Choice("lyrics", tr("optionLyrics", "Lyrics")),
-                    Choice("romanization", tr("optionPronunciation", "Pronunciation")),
-                ),
+                value = state.value("largerTextMode"),
+                choices = largerTextChoices,
                 onSelected = { actions.set("largerTextMode", it) },
             )
+            SettingsDivider()
             ToggleSetting(
                 title = tr("settingHideLatinPronunciation", "Hide Latin pronunciation"),
                 description = tr(
@@ -219,6 +236,7 @@ fun PlaybackSection(
                 checked = state.enabled("hidePhoneticDup", true),
                 onCheckedChange = { actions.set("hidePhoneticDup", it.toString()) },
             )
+            SettingsDivider()
             ToggleSetting(
                 title = tr("settingHideOpeningCredits", "Hide opening credits"),
                 description = tr(
@@ -228,6 +246,7 @@ fun PlaybackSection(
                 checked = state.enabled("hideOpeningCredits", false),
                 onCheckedChange = { actions.set("hideOpeningCredits", it.toString()) },
             )
+            SettingsDivider()
             ToggleSetting(
                 title = tr("settingLightweightMode", "Lightweight mode"),
                 description = tr(
@@ -238,29 +257,37 @@ fun PlaybackSection(
                 onCheckedChange = { actions.set("lightweight", it.toString()) },
             )
         }
-
-        SettingsCategory(title = tr("categoryPlayerFont", "Player font")) {
-            PlayerFontSetting(state, tr, actions)
-        }
-
-        StatusMessage(statusValue(state, "playback-save-status", "playback"))
     }
+
+    item(key = "playback-font") {
+        SettingsCategory(title = tr("categoryPlayerFont", "Player font")) {
+            PlayerFontSetting(state, tr, actions, fontPreview, fontReadError)
+        }
+    }
+
+    statusItem("playback-status", statusValue(state, "playback-save-status", "playback"))
 }
 
 /** Independent source groups; only the main group pins Apple Music. */
-@Composable
-fun SourcesSection(
+fun LazyListScope.SourcesSection(
     state: SettingsState,
     tr: (String, String) -> String,
     actions: SettingsActions,
+    backdrop: LayerBackdrop,
 ) {
-    SettingsPage(
-        introduction = tr(
-            "sourcesAppleOnlyNote",
-            "Muisc+ works with Apple Music only. Local TTML and a source chosen in the player can override the automatic order for the current song.",
-        ),
-    ) {
+    item(key = "sources-intro") {
+        Text(
+            text = tr(
+                "sourcesAppleOnlyNote",
+                "Muisc+ works with Apple Music only. Local TTML and a source chosen in the player can override the automatic order for the current song.",
+            ),
+            style = MiuixTheme.textStyles.footnote1,
+            color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+        )
+    }
+    item(key = "sources-main") {
         LyricsSourceGroup(
+            backdrop = backdrop,
             incoming = lyricsSourceOrder(state),
             allSources = allLyricsSources,
             pinNative = true,
@@ -274,8 +301,11 @@ fun SourcesSection(
             tr = tr,
             actions = actions,
         )
-        StatusMessage(statusValue(state, "source-order-status", "add-provider-status", "sources", "sourceOrder"))
+    }
+    statusItem("sources-main-status", statusValue(state, "source-order-status", "add-provider-status", "sources", "sourceOrder"))
+    item(key = "sources-fallback") {
         LyricsSourceGroup(
+            backdrop = backdrop,
             incoming = normalizeLyricsSources(
                 state.value("appleMusicLyricsFallbackOrder", "netease,kugou,qq,soda").split(',').map(String::trim),
                 fallbackLyricsSources,
@@ -293,13 +323,14 @@ fun SourcesSection(
             tr = tr,
             actions = actions,
         )
-        StatusMessage(statusValue(state, "fallbackSources"))
     }
+    statusItem("sources-fallback-status", statusValue(state, "fallbackSources"))
 }
 
 /** Shared ordering, long-press gesture, keyboard controls and add/remove UI. */
 @Composable
 private fun LyricsSourceGroup(
+    backdrop: LayerBackdrop,
     incoming: List<String>,
     allSources: List<String>,
     pinNative: Boolean,
@@ -568,6 +599,7 @@ private fun LyricsSourceGroup(
 
                 if (availableSources.isNotEmpty()) {
                     SourceAddControls(
+                        backdrop = backdrop,
                         availableSources = availableSources,
                         selectedProvider = selectedProvider,
                         compact = compactControls,
@@ -748,9 +780,9 @@ private fun LyricsSourceRow(
                     },
                 ) {
                     Icon(
-                        imageVector = MiuixIcons.Delete,
+                        imageVector = remember { MiuixIcons.Symbol.Delete.toImageVector(SymbolWeights.Regular) },
                         contentDescription = null,
-                        modifier = Modifier.size(18.dp),
+                        modifier = Modifier.size(20.dp),
                         tint = MiuixTheme.colorScheme.onSurfaceVariantSummary,
                     )
                 }
@@ -761,6 +793,7 @@ private fun LyricsSourceRow(
 
 @Composable
 private fun SourceAddControls(
+    backdrop: LayerBackdrop,
     availableSources: List<String>,
     selectedProvider: String?,
     compact: Boolean,
@@ -784,7 +817,8 @@ private fun SourceAddControls(
                 cornerRadius = 14.dp,
                 colors = pickerColors,
             ) {
-                OverlayDropdownPreference(
+                GlassDropdownPreference(
+                    backdrop = backdrop,
                     items = items,
                     selectedIndex = selectedIndex,
                     title = dropdownTitle,
@@ -813,7 +847,8 @@ private fun SourceAddControls(
                 cornerRadius = 14.dp,
                 colors = pickerColors,
             ) {
-                OverlayDropdownPreference(
+                GlassDropdownPreference(
+                    backdrop = backdrop,
                     items = items,
                     selectedIndex = selectedIndex,
                     title = dropdownTitle,
@@ -846,9 +881,9 @@ private fun AddSourceButton(
         colors = ButtonDefaults.buttonColors(),
     ) {
         Icon(
-            imageVector = MiuixIcons.Add,
+            imageVector = remember { MiuixIcons.Symbol.Add.toImageVector(SymbolWeights.Regular) },
             contentDescription = null,
-            modifier = Modifier.size(18.dp),
+            modifier = Modifier.size(20.dp),
         )
         Spacer(Modifier.size(7.dp))
         Text(text = label, style = MiuixTheme.textStyles.button)
@@ -856,13 +891,13 @@ private fun AddSourceButton(
 }
 
 /** Locally imported TTML library with refresh and per-song deletion. */
-@Composable
-fun LocalLyricsSection(
+fun LazyListScope.LocalLyricsSection(
     state: SettingsState,
     tr: (String, String) -> String,
     actions: SettingsActions,
+    backdrop: LayerBackdrop,
 ) {
-    SettingsPage {
+    item(key = "local-lyrics-guide") {
         Card(
             modifier = Modifier.fillMaxWidth(),
             insideMargin = PaddingValues(horizontal = 18.dp, vertical = 16.dp),
@@ -910,7 +945,9 @@ fun LocalLyricsSection(
                 colors = ButtonDefaults.textButtonColorsPrimary(),
             )
         }
+    }
 
+    item(key = "local-lyrics-library") {
         SettingsCategory(title = tr("categoryLocalLyricsLibrary", "Local TTML library")) {
             if (state.localLyrics.isEmpty()) {
                 Text(
@@ -922,7 +959,7 @@ fun LocalLyricsSection(
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     state.localLyrics.forEach { entry ->
                         key(entry.songId) {
-                            LocalLyricRow(entry, tr, actions)
+                            LocalLyricRow(entry, tr, actions, backdrop)
                         }
                     }
                 }
@@ -938,35 +975,12 @@ fun LocalLyricsSection(
                 )
             }
         }
-
-        StatusMessage(
-            statusValue(state, "local-lyrics-status", "localLyrics", "localLyricsStatus"),
-        )
     }
+    statusItem("local-lyrics-status", statusValue(state, "local-lyrics-status", "localLyrics", "localLyricsStatus"))
 }
 
 @Composable
-private fun SettingsPage(
-    introduction: String? = null,
-    content: @Composable ColumnScope.() -> Unit,
-) {
-    Column(
-        modifier = Modifier.fillMaxWidth(),
-        verticalArrangement = Arrangement.spacedBy(16.dp),
-    ) {
-        if (!introduction.isNullOrBlank()) {
-            Text(
-                text = introduction,
-                style = MiuixTheme.textStyles.footnote1,
-                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-            )
-        }
-        content()
-    }
-}
-
-@Composable
-private fun SettingsCategory(
+internal fun SettingsCategory(
     title: String,
     insideMargin: PaddingValues = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
     content: @Composable ColumnScope.() -> Unit,
@@ -974,7 +988,8 @@ private fun SettingsCategory(
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text(
             text = title,
-            style = MiuixTheme.textStyles.subtitle,
+            style = MiuixTheme.textStyles.body2,
+            fontWeight = FontWeight.SemiBold,
             color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
             modifier = Modifier.padding(horizontal = 4.dp),
         )
@@ -985,6 +1000,14 @@ private fun SettingsCategory(
             content()
         }
     }
+}
+
+@Composable
+internal fun SettingsDivider() {
+    HorizontalDivider(
+        modifier = Modifier.padding(horizontal = 16.dp),
+        color = MiuixTheme.colorScheme.dividerLine,
+    )
 }
 
 @Composable
@@ -1004,14 +1027,16 @@ private fun ToggleSetting(
 
 @Composable
 private fun ChoiceSetting(
+    backdrop: LayerBackdrop,
     title: String,
     description: String,
     value: String,
     choices: List<Choice>,
     onSelected: (String) -> Unit,
 ) {
-    OverlayDropdownPreference(
-        items = choices.map { it.label },
+    GlassDropdownPreference(
+        backdrop = backdrop,
+        items = remember(choices) { choices.map { it.label } },
         selectedIndex = choices.indexOfFirst { it.value == value }.coerceAtLeast(0),
         title = title,
         summary = description,
@@ -1026,18 +1051,9 @@ private fun PlayerFontSetting(
     state: SettingsState,
     tr: (String, String) -> String,
     actions: SettingsActions,
+    fontPreview: MuiscImportedFontState,
+    fontReadError: String,
 ) {
-    val fontId = state.value("__fontId")
-    var fontBytes by remember(fontId) { mutableStateOf<String?>(null) }
-    var fontError by remember(fontId) { mutableStateOf("") }
-    LaunchedEffect(fontId) {
-        if (fontId.isNotEmpty()) {
-            hostReadFont(fontId) { encoded, error ->
-                fontError = error
-                fontBytes = encoded.takeIf { it.isNotEmpty() }
-            }
-        }
-    }
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Text(
             text = tr("labelPlayerFont", "Player font file"),
@@ -1069,17 +1085,13 @@ private fun PlayerFontSetting(
                 modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
                 verticalArrangement = Arrangement.spacedBy(5.dp),
             ) {
-                MuiscImportedFontPreview(
-                    bytesBase64 = fontBytes,
-                    identity = fontId,
-                    idle = {
-                        if (fontId.isEmpty()) FontSample(null)
-                        else Text(if (fontError.isEmpty()) tr("msgLoading", "Loading…") else tr("msgPlayerFontPreviewFailed", "Could not load font preview."))
-                    },
-                    loading = { Text(tr("msgLoading", "Loading…")) },
-                    failed = { Text(tr("msgPlayerFontPreviewFailed", "Could not load font preview.")) },
-                    content = { family -> FontSample(family) },
-                )
+                when {
+                    fontReadError.isNotEmpty() || fontPreview is MuiscImportedFontState.Failed ->
+                        Text(tr("msgPlayerFontPreviewFailed", "Could not load font preview."))
+                    fontPreview is MuiscImportedFontState.Ready -> FontSample(fontPreview.family)
+                    state.value("__fontId").isEmpty() -> FontSample(null)
+                    else -> Text(tr("msgLoading", "Loading…"))
+                }
             }
         }
 
@@ -1169,9 +1181,12 @@ private fun CompactTextButton(
         modifier = Modifier.semantics { contentDescription = description },
     ) {
         Icon(
-            imageVector = if (rotation == 0f) MiuixIcons.Close else MiuixIcons.ChevronForward,
+            imageVector = remember(rotation == 0f) {
+                val symbol = if (rotation == 0f) MiuixIcons.Symbol.Close1 else MiuixIcons.Symbol.ChevronForward
+                symbol.toImageVector(SymbolWeights.Regular)
+            },
             contentDescription = null,
-            modifier = Modifier.size(18.dp).rotate(rotation),
+            modifier = Modifier.size(20.dp).rotate(rotation),
             tint = tint,
         )
     }
@@ -1182,13 +1197,10 @@ private fun LocalLyricRow(
     entry: LocalLyric,
     tr: (String, String) -> String,
     actions: SettingsActions,
+    backdrop: LayerBackdrop,
 ) {
     val title = entry.title.ifBlank { entry.songId }
     val heading = if (entry.artist.isBlank()) title else "$title — ${entry.artist}"
-    val prompt = tr(
-        "confirmDeleteLyrics",
-        "Delete local lyrics for \"\$NAME\$\"?",
-    ).replace("\$NAME\$", heading)
     var confirming by remember { mutableStateOf(false) }
 
     Card(
@@ -1233,21 +1245,28 @@ private fun LocalLyricRow(
         }
     }
 
-    OverlayDialog(
+    GlassDialog(
         show = confirming,
+        backdrop = backdrop,
         title = tr("titleDeleteLocalLyrics", "Delete local lyrics"),
-        summary = prompt,
+        summary = heading,
         onDismissRequest = { confirming = false },
     ) {
-        TextButton(
-            text = tr("btnDeleteDict", "Delete"),
-            onClick = {
-                confirming = false
-                actions.call(SettingsPlaybackActions.DELETE_LOCAL_LYRICS, entry.songId)
-            },
-            modifier = Modifier.fillMaxWidth(),
-            colors = ButtonDefaults.textButtonColorsPrimary(),
-        )
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            GlassDialogButton(onClick = { confirming = false }, modifier = Modifier.weight(1f)) {
+                Text(tr("playerCancel", "Cancel"))
+            }
+            GlassDialogButton(
+                onClick = {
+                    confirming = false
+                    actions.call(SettingsPlaybackActions.DELETE_LOCAL_LYRICS, entry.songId)
+                },
+                modifier = Modifier.weight(1f),
+                role = GlassDialogButtonRole.Destructive,
+            ) {
+                Text(tr("btnDeleteDict", "Delete"))
+            }
+        }
     }
 }
 
@@ -1282,19 +1301,17 @@ private fun GuideStep(number: Int, text: String) {
     }
 }
 
-@Composable
-private fun StatusMessage(text: String) {
+private fun LazyListScope.statusItem(key: String, text: String) {
     if (text.isBlank()) return
-    Text(
-        text = text,
-        style = MiuixTheme.textStyles.footnote1,
-        color = MiuixTheme.colorScheme.primary,
-        modifier = Modifier.padding(horizontal = 4.dp),
-    )
+    item(key = key) {
+        Text(
+            text = text,
+            style = MiuixTheme.textStyles.footnote1,
+            color = MiuixTheme.colorScheme.primary,
+            modifier = Modifier.padding(horizontal = 4.dp),
+        )
+    }
 }
-
-private fun allowedValue(value: String, allowed: List<String>, fallback: String): String =
-    value.takeIf { it in allowed } ?: fallback
 
 private fun statusValue(state: SettingsState, vararg keys: String): String =
     keys.firstNotNullOfOrNull { key -> state.status[key]?.takeIf { it.isNotBlank() } }.orEmpty()

@@ -17,7 +17,10 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme
 fun main() {
     val popup = hostPage() == "popup"
     val direction = if (hostIsRtl()) LayoutDirection.Rtl else LayoutDirection.Ltr
-    ComposeViewport(viewportContainerId = "composeApp") {
+    ComposeViewport(
+        viewportContainerId = "composeApp",
+        configure = { fontFallbackUrl = null },
+    ) {
         var snapshot by remember { mutableStateOf<String?>(null) }
         val actions = remember { SettingsActions(set = ::hostSet, call = ::hostPerform) }
 

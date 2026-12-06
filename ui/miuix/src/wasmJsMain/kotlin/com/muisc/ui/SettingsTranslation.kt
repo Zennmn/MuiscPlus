@@ -2,9 +2,11 @@ package com.muisc.ui
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.MutableState
@@ -19,7 +21,10 @@ import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextButton
 import top.yukonga.miuix.kmp.basic.TextField
-import top.yukonga.miuix.kmp.preference.OverlayDropdownPreference
+import top.yukonga.miuix.kmp.blur.LayerBackdrop
+import top.yukonga.miuix.kmp.glass.GlassDropdownPreference
+import top.yukonga.miuix.kmp.glass.GlassPopupDefaults
+import top.yukonga.miuix.kmp.glass.GlassPopupSizing
 import top.yukonga.miuix.kmp.preference.SwitchPreference
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
@@ -394,11 +399,12 @@ private val TargetLanguageOptions: List<Option> = TargetLanguageTable
     .toList()
 
 @Composable
-fun TranslationSection(
+fun rememberTranslationSection(
     state: SettingsState,
     tr: (String, String) -> String,
     actions: SettingsActions,
-) {
+    backdrop: LayerBackdrop,
+): LazyListScope.() -> Unit {
     val translationProviderState = rememberSyncedString(state, "translationProvider", "google")
     val translationProvider = normalizedChoice(
         translationProviderState.value,
@@ -499,444 +505,442 @@ fun TranslationSection(
         }
     }
 
-    Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
-        Text(
-            tr("navTranslationTransliteration", "Translation & transliteration"),
-            style = MiuixTheme.textStyles.title3,
-        )
-        Text(
-            tr(
-                "translationApplePolicyNote",
-                "Machine translation is used only when Apple Music provides original lyrics without a built-in translation. Apple-provided translations are kept.",
-            ),
-            style = MiuixTheme.textStyles.footnote1,
-        )
-
-        Text(
-            tr("categoryTranslationService", "Translation Service"),
-            style = MiuixTheme.textStyles.title3,
-        )
-        Card(modifier = Modifier.fillMaxWidth()) {
-            ChoiceDropdown(
-                title = tr("labelTranslationProvider", "Translation Provider"),
-                summary = tr(
-                    "descTranslationProvider",
-                    "Select the service for translating lyrics.",
+    return {
+        item(key = "translation-intro") {
+            Text(
+                tr(
+                    "translationApplePolicyNote",
+                    "Machine translation is used only when Apple Music provides original lyrics without a built-in translation. Apple-provided translations are kept.",
                 ),
-                options = translationProviderOptions,
-                selectedValue = translationProvider,
-                onSelectedValueChange = { provider ->
-                    translationProviderState.value = provider
-                    actions.set("translationProvider", provider)
-                    if (provider in DeepLProviders
-                        && targetLanguage.isNotEmpty()
-                        && targetLanguage !in DeepLSupportedCodes
-                    ) {
-                        targetLanguageState.value = ""
-                        actions.set("customTranslateTarget", "")
-                    }
-                },
-            )
-            ChoiceDropdown(
-                title = tr("labelCustomTranslateTarget", "Target Language"),
-                summary = tr(
-                    "descOverrideTranslateTarget",
-                    "Choose the language for lyric translations. The browser language is used by default.",
-                ),
-                options = targetLanguageOptions,
-                selectedValue = targetLanguage,
-                maxHeight = 420.dp,
-                onSelectedValueChange = { language ->
-                    targetLanguageState.value = language
-                    actions.set("customTranslateTarget", language)
-                },
+                style = MiuixTheme.textStyles.footnote1,
             )
         }
 
-        if (translationGemini || romanizationGemini) {
-            Text(
-                tr("categoryGeminiSettings", "Gemini AI Settings"),
-                style = MiuixTheme.textStyles.title3,
-            )
-            Card(modifier = Modifier.fillMaxWidth()) {
-                ApiKeyEditor(
-                    title = tr("labelGeminiApiKey", "Gemini AI API Key"),
+        item(key = "translation-service") {
+            SettingsCategory(title = tr("categoryTranslationService", "Translation Service"), insideMargin = PaddingValues(0.dp)) {
+                ChoiceDropdown(
+                    backdrop = backdrop,
+                    title = tr("labelTranslationProvider", "Translation Provider"),
                     summary = tr(
-                        "helperGeminiApiKey",
-                        "Your API key is stored locally and sent only to Google's Gemini API.",
+                        "descTranslationProvider",
+                        "Select the service for translating lyrics.",
                     ),
-                    value = geminiApiKey.value,
-                    onValueChange = {
-                        geminiApiKey.value = it
-                        actions.set("geminiApiKey", it)
+                    options = translationProviderOptions,
+                    selectedValue = translationProvider,
+                    onSelectedValueChange = { provider ->
+                        translationProviderState.value = provider
+                        actions.set("translationProvider", provider)
+                        if (provider in DeepLProviders
+                            && targetLanguage.isNotEmpty()
+                            && targetLanguage !in DeepLSupportedCodes
+                        ) {
+                            targetLanguageState.value = ""
+                            actions.set("customTranslateTarget", "")
+                        }
                     },
-                    tr = tr,
                 )
-                if (translationGemini) {
-                    ChoiceDropdown(
-                        title = tr("labelGeminiModel", "Gemini AI Model"),
-                        summary = tr("descGeminiModel", "Choose the Gemini AI model for translations."),
-                        options = GeminiTranslationModelOptions,
-                        selectedValue = geminiModel,
-                        onSelectedValueChange = {
-                            geminiModelState.value = it
-                            actions.set("geminiModel", it)
+                SettingsDivider()
+                ChoiceDropdown(
+                    backdrop = backdrop,
+                    title = tr("labelCustomTranslateTarget", "Target Language"),
+                    summary = tr(
+                        "descOverrideTranslateTarget",
+                        "Choose the language for lyric translations. The browser language is used by default.",
+                    ),
+                    options = targetLanguageOptions,
+                    selectedValue = targetLanguage,
+                    maxHeight = 420.dp,
+                    onSelectedValueChange = { language ->
+                        targetLanguageState.value = language
+                        actions.set("customTranslateTarget", language)
+                    },
+                )
+            }
+        }
+
+        if (translationGemini || romanizationGemini) {
+            item(key = "translation-gemini") {
+                SettingsCategory(title = tr("categoryGeminiSettings", "Gemini AI Settings"), insideMargin = PaddingValues(0.dp)) {
+                    ApiKeyEditor(
+                        title = tr("labelGeminiApiKey", "Gemini AI API Key"),
+                        summary = tr(
+                            "helperGeminiApiKey",
+                            "Your API key is stored locally and sent only to Google's Gemini API.",
+                        ),
+                        value = geminiApiKey.value,
+                        onValueChange = {
+                            geminiApiKey.value = it
+                            actions.set("geminiApiKey", it)
                         },
+                        tr = tr,
                     )
+                    if (translationGemini) {
+                        ChoiceDropdown(
+                            backdrop = backdrop,
+                            title = tr("labelGeminiModel", "Gemini AI Model"),
+                            summary = tr("descGeminiModel", "Choose the Gemini AI model for translations."),
+                            options = GeminiTranslationModelOptions,
+                            selectedValue = geminiModel,
+                            onSelectedValueChange = {
+                                geminiModelState.value = it
+                                actions.set("geminiModel", it)
+                            },
+                        )
+                    }
                 }
             }
         }
 
         if (translationOpenRouter || customLLMSettings) {
-            Card(modifier = Modifier.fillMaxWidth()) {
-                if (customLLMSettings) {
-                    ChoiceDropdown(
-                        title = tr("labelLLMThinkingFormat", "Thinking parameter format"),
+            item(key = "translation-thinking") {
+                Card(modifier = Modifier.fillMaxWidth()) {
+                    if (customLLMSettings) {
+                        ChoiceDropdown(
+                            backdrop = backdrop,
+                            title = tr("labelLLMThinkingFormat", "Thinking parameter format"),
+                            summary = tr(
+                                "descLLMThinkingFormat",
+                                "Use a fixed format for proxy endpoints or model aliases. None leaves thinking behavior to the server.",
+                            ),
+                            options = thinkingFormatOptions,
+                            selectedValue = thinkingFormat,
+                            onSelectedValueChange = {
+                                thinkingFormatState.value = it
+                                actions.set("llmThinkingFormat", it)
+                            },
+                        )
+                    }
+                    SwitchPreference(
+                        title = tr("labelLLMThinkingMode", "Thinking mode"),
                         summary = tr(
-                            "descLLMThinkingFormat",
-                            "Use a fixed format for proxy endpoints or model aliases. None leaves thinking behavior to the server.",
+                            "descLLMThinkingMode",
+                            "Only applies to DeepSeek-compatible endpoints and OpenRouter models that support thinking. Enabling it may increase response time.",
                         ),
-                        options = thinkingFormatOptions,
-                        selectedValue = thinkingFormat,
+                        checked = thinkingEnabled.value,
+                        enabled = !thinkingDisabled,
+                        onCheckedChange = {
+                            thinkingEnabled.value = it
+                            actions.set("llmThinkingEnabled", it.toString())
+                        },
+                    )
+                    ChoiceDropdown(
+                        backdrop = backdrop,
+                        title = tr("labelLLMThinkingEffort", "Thinking effort"),
+                        summary = tr(
+                            "descLLMThinkingEffort",
+                            "Only applies when thinking is enabled. Higher effort may take longer.",
+                        ),
+                        options = thinkingEffortOptions,
+                        selectedValue = thinkingEffort,
+                        enabled = !thinkingDisabled && thinkingEnabled.value,
                         onSelectedValueChange = {
-                            thinkingFormatState.value = it
-                            actions.set("llmThinkingFormat", it)
+                            thinkingEffortState.value = it
+                            actions.set("llmThinkingEffort", it)
                         },
                     )
                 }
-                SwitchPreference(
-                    title = tr("labelLLMThinkingMode", "Thinking mode"),
-                    summary = tr(
-                        "descLLMThinkingMode",
-                        "Only applies to DeepSeek-compatible endpoints and OpenRouter models that support thinking. Enabling it may increase response time.",
-                    ),
-                    checked = thinkingEnabled.value,
-                    enabled = !thinkingDisabled,
-                    onCheckedChange = {
-                        thinkingEnabled.value = it
-                        actions.set("llmThinkingEnabled", it.toString())
-                    },
-                )
-                ChoiceDropdown(
-                    title = tr("labelLLMThinkingEffort", "Thinking effort"),
-                    summary = tr(
-                        "descLLMThinkingEffort",
-                        "Only applies when thinking is enabled. Higher effort may take longer.",
-                    ),
-                    options = thinkingEffortOptions,
-                    selectedValue = thinkingEffort,
-                    enabled = !thinkingDisabled && thinkingEnabled.value,
-                    onSelectedValueChange = {
-                        thinkingEffortState.value = it
-                        actions.set("llmThinkingEffort", it)
-                    },
-                )
             }
         }
 
         if (translationOpenRouter || romanizationOpenRouter) {
-            Text(
-                tr("categoryOpenRouterSettings", "OpenRouter Settings"),
-                style = MiuixTheme.textStyles.title3,
-            )
-            Card(modifier = Modifier.fillMaxWidth()) {
-                ApiKeyEditor(
-                    title = tr("labelOpenRouterApiKey", "OpenRouter API Key"),
-                    summary = tr("helperOpenRouterApiKey", "Your API key is stored locally."),
-                    value = openRouterApiKey.value,
-                    onValueChange = {
-                        openRouterApiKey.value = it
-                        actions.set("openRouterApiKey", it)
-                    },
-                    tr = tr,
-                )
-                LabeledTextField(
-                    title = tr(
-                        "labelOpenRouterModel",
-                        "OpenRouter Model (e.g., google/gemini-2.0-flash-001)",
-                    ),
-                    summary = tr(
-                        "helperOpenRouterModel",
-                        "Specify the model ID from OpenRouter.",
-                    ),
-                    value = openRouterModel.value,
-                    onValueChange = {
-                        openRouterModel.value = it
-                        actions.set("openRouterModel", it)
-                    },
-                    placeholder = "google/gemini-2.0-flash-001",
-                )
+            item(key = "translation-openrouter") {
+                SettingsCategory(title = tr("categoryOpenRouterSettings", "OpenRouter Settings"), insideMargin = PaddingValues(0.dp)) {
+                    ApiKeyEditor(
+                        title = tr("labelOpenRouterApiKey", "OpenRouter API Key"),
+                        summary = tr("helperOpenRouterApiKey", "Your API key is stored locally."),
+                        value = openRouterApiKey.value,
+                        onValueChange = {
+                            openRouterApiKey.value = it
+                            actions.set("openRouterApiKey", it)
+                        },
+                        tr = tr,
+                    )
+                    LabeledTextField(
+                        title = tr(
+                            "labelOpenRouterModel",
+                            "OpenRouter Model (e.g., google/gemini-2.0-flash-001)",
+                        ),
+                        summary = tr(
+                            "helperOpenRouterModel",
+                            "Specify the model ID from OpenRouter.",
+                        ),
+                        value = openRouterModel.value,
+                        onValueChange = {
+                            openRouterModel.value = it
+                            actions.set("openRouterModel", it)
+                        },
+                        placeholder = "google/gemini-2.0-flash-001",
+                    )
+                }
             }
         }
 
         if (customLLMSettings) {
-            Text(
-                tr("categoryCustomLLM", "Third-party LLM"),
-                style = MiuixTheme.textStyles.title3,
-            )
-            Card(modifier = Modifier.fillMaxWidth()) {
-                LabeledTextField(
-                    title = tr("labelCustomLLMUrl", "API address"),
-                    summary = tr(
-                        "descCustomLLMUrl",
-                        "Use a Chat Completions compatible base URL or full endpoint.",
-                    ),
-                    value = customLLMBaseUrl.value,
-                    onValueChange = {
-                        customLLMBaseUrl.value = it
-                        actions.set("customLLMBaseUrl", it)
-                    },
-                    placeholder = "https://api.example.com/v1",
-                )
-                ApiKeyEditor(
-                    title = "API key",
-                    summary = tr(
-                        "descCustomLLMKey",
-                        "The key is stored locally and sent only to the API address you configure. Leave it blank if the service does not require one.",
-                    ),
-                    value = customLLMApiKey.value,
-                    onValueChange = {
-                        customLLMApiKey.value = it
-                        actions.set("customLLMApiKey", it)
-                    },
-                    tr = tr,
-                )
-                LabeledTextField(
-                    title = tr("labelCustomLLMModel", "Model name"),
-                    summary = tr(
-                        "descCustomLLMModel",
-                        "Enter the model ID provided by your service.",
-                    ),
-                    value = customLLMModel.value,
-                    onValueChange = {
-                        customLLMModel.value = it
-                        actions.set("customLLMModel", it)
-                    },
-                    placeholder = "model-id",
-                )
-                Column(
-                    modifier = Modifier.fillMaxWidth().padding(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp),
-                ) {
-                    TextButton(
-                        text = tr(
-                            "buttonTestCustomLLM",
-                            "Authorize address and test connection",
+            item(key = "translation-custom") {
+                SettingsCategory(title = tr("categoryCustomLLM", "Third-party LLM"), insideMargin = PaddingValues(0.dp)) {
+                    LabeledTextField(
+                        title = tr("labelCustomLLMUrl", "API address"),
+                        summary = tr(
+                            "descCustomLLMUrl",
+                            "Use a Chat Completions compatible base URL or full endpoint.",
                         ),
-                        onClick = {
-                            actions.call(
-                                TranslationActions.CUSTOM_LLM_TEST,
-                                customLLMTestPayload(
-                                    baseUrl = customLLMBaseUrl.value,
-                                    apiKey = customLLMApiKey.value,
-                                    model = customLLMModel.value,
-                                    thinkingFormat = thinkingFormat,
-                                    thinkingEnabled = thinkingEnabled.value,
-                                    thinkingEffort = thinkingEffort,
-                                ),
-                            )
+                        value = customLLMBaseUrl.value,
+                        onValueChange = {
+                            customLLMBaseUrl.value = it
+                            actions.set("customLLMBaseUrl", it)
                         },
+                        placeholder = "https://api.example.com/v1",
                     )
-                    state.status["customLLM"]?.takeIf { it.isNotEmpty() }?.let {
-                        Text(it, style = MiuixTheme.textStyles.footnote1)
+                    ApiKeyEditor(
+                        title = "API key",
+                        summary = tr(
+                            "descCustomLLMKey",
+                            "The key is stored locally and sent only to the API address you configure. Leave it blank if the service does not require one.",
+                        ),
+                        value = customLLMApiKey.value,
+                        onValueChange = {
+                            customLLMApiKey.value = it
+                            actions.set("customLLMApiKey", it)
+                        },
+                        tr = tr,
+                    )
+                    LabeledTextField(
+                        title = tr("labelCustomLLMModel", "Model name"),
+                        summary = tr(
+                            "descCustomLLMModel",
+                            "Enter the model ID provided by your service.",
+                        ),
+                        value = customLLMModel.value,
+                        onValueChange = {
+                            customLLMModel.value = it
+                            actions.set("customLLMModel", it)
+                        },
+                        placeholder = "model-id",
+                    )
+                    Column(
+                        modifier = Modifier.fillMaxWidth().padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        TextButton(
+                            text = tr(
+                                "buttonTestCustomLLM",
+                                "Authorize address and test connection",
+                            ),
+                            onClick = {
+                                actions.call(
+                                    TranslationActions.CUSTOM_LLM_TEST,
+                                    customLLMTestPayload(
+                                        baseUrl = customLLMBaseUrl.value,
+                                        apiKey = customLLMApiKey.value,
+                                        model = customLLMModel.value,
+                                        thinkingFormat = thinkingFormat,
+                                        thinkingEnabled = thinkingEnabled.value,
+                                        thinkingEffort = thinkingEffort,
+                                    ),
+                                )
+                            },
+                        )
+                        state.status["customLLM"]?.takeIf { it.isNotEmpty() }?.let {
+                            Text(it, style = MiuixTheme.textStyles.footnote1)
+                        }
                     }
                 }
             }
         }
 
         if (translationProvider == "deepl") {
-            Text(
-                tr("categoryDeepLSettings", "DeepL Settings"),
-                style = MiuixTheme.textStyles.title3,
-            )
-            Card(modifier = Modifier.fillMaxWidth()) {
-                ApiKeyEditor(
-                    title = tr("labelDeepLApiKey", "DeepL API Key"),
-                    summary = tr(
-                        "helperDeepLApiKey",
-                        "Your API key is stored locally. Free plan keys usually end with :fx",
-                    ),
-                    value = deeplApiKey.value,
-                    onValueChange = {
-                        deeplApiKey.value = it
-                        actions.set("deeplApiKey", it)
-                    },
-                    tr = tr,
-                )
+            item(key = "translation-deepl") {
+                SettingsCategory(title = tr("categoryDeepLSettings", "DeepL Settings"), insideMargin = PaddingValues(0.dp)) {
+                    ApiKeyEditor(
+                        title = tr("labelDeepLApiKey", "DeepL API Key"),
+                        summary = tr(
+                            "helperDeepLApiKey",
+                            "Your API key is stored locally. Free plan keys usually end with :fx",
+                        ),
+                        value = deeplApiKey.value,
+                        onValueChange = {
+                            deeplApiKey.value = it
+                            actions.set("deeplApiKey", it)
+                        },
+                        tr = tr,
+                    )
+                }
             }
         }
 
-        Text(
-            tr("categoryRomanization", "Transliteration (script conversion)"),
-            style = MiuixTheme.textStyles.title3,
-        )
-        Card(modifier = Modifier.fillMaxWidth()) {
-            ChoiceDropdown(
-                title = tr("labelRomanizationProvider", "Transliteration provider"),
-                summary = tr(
-                    "descRomanizationProvider",
-                    "For Latin script, uses transliteration included in the lyrics when available; otherwise, it tries the selected service.",
-                ),
-                options = romanizationProviderOptions,
-                selectedValue = romanizationProvider,
-                onSelectedValueChange = { provider ->
-                    romanizationProviderState.value = provider
-                    actions.set("romanizationProvider", provider)
-                    if (provider !in AIScriptProviders && transliterationTarget != "latin") {
-                        transliterationTargetState.value = "latin"
-                        actions.set("transliterationTargetScript", "latin")
-                    }
-                },
-            )
-            ChoiceDropdown(
-                title = tr("labelTransliterationTarget", "Target writing system"),
-                summary = tr(
-                    "descTransliterationTarget",
-                    "Convert lyrics to the selected writing system as a pronunciation aid (for example, English to Japanese Katakana). Non-Latin scripts require Gemini, OpenRouter, or a third-party LLM.",
-                ),
-                options = transliterationTargetOptions,
-                selectedValue = transliterationTarget,
-                enabled = romanizationScriptAI,
-                onSelectedValueChange = {
-                    transliterationTargetState.value = it
-                    actions.set("transliterationTargetScript", it)
-                },
-            )
-            if (!romanizationScriptAI) {
-                Text(
-                    tr(
-                        "noteTransliterationTargetDisabled",
-                        "Google Translate supports only Latin (romaji) transliteration. Choose Gemini, OpenRouter, or a third-party LLM as the transliteration provider to use other scripts.",
-                    ),
-                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
-                    style = MiuixTheme.textStyles.footnote1,
-                )
-            }
-            if (romanizationGemini) {
+        item(key = "translation-romanization") {
+            SettingsCategory(title = tr("categoryRomanization", "Transliteration (script conversion)"), insideMargin = PaddingValues(0.dp)) {
                 ChoiceDropdown(
-                    title = tr("labelGeminiRomanizationModel", "Gemini AI transliteration model"),
+                    backdrop = backdrop,
+                    title = tr("labelRomanizationProvider", "Transliteration provider"),
                     summary = tr(
-                        "descGeminiRomanizationModel",
-                        "Choose the Gemini AI model for transliteration.",
+                        "descRomanizationProvider",
+                        "For Latin script, uses transliteration included in the lyrics when available; otherwise, it tries the selected service.",
                     ),
-                    options = GeminiRomanizationModelOptions,
-                    selectedValue = geminiRomanizationModel,
+                    options = romanizationProviderOptions,
+                    selectedValue = romanizationProvider,
+                    onSelectedValueChange = { provider ->
+                        romanizationProviderState.value = provider
+                        actions.set("romanizationProvider", provider)
+                        if (provider !in AIScriptProviders && transliterationTarget != "latin") {
+                            transliterationTargetState.value = "latin"
+                            actions.set("transliterationTargetScript", "latin")
+                        }
+                    },
+                )
+                ChoiceDropdown(
+                    backdrop = backdrop,
+                    title = tr("labelTransliterationTarget", "Target writing system"),
+                    summary = tr(
+                        "descTransliterationTarget",
+                        "Convert lyrics to the selected writing system as a pronunciation aid (for example, English to Japanese Katakana). Non-Latin scripts require Gemini, OpenRouter, or a third-party LLM.",
+                    ),
+                    options = transliterationTargetOptions,
+                    selectedValue = transliterationTarget,
+                    enabled = romanizationScriptAI,
                     onSelectedValueChange = {
-                        geminiRomanizationModelState.value = it
-                        actions.set("geminiRomanizationModel", it)
+                        transliterationTargetState.value = it
+                        actions.set("transliterationTargetScript", it)
                     },
                 )
-            }
-            if (offlineRomanization) {
-                val japaneseStatus = dictionaryStatus(state, "japanese")
-                DictionaryEditor(
-                    title = tr("labelOfflineJapaneseDict", "Offline Japanese Dictionary (Kuromoji)"),
-                    summary = tr(
-                        "descOfflineJapaneseDict",
-                        "Kuromoji's morphological analyzer dictionary (~17 MB) for more accurate Japanese pronunciation. Stored locally in your browser.",
-                    ),
-                    rawStatus = japaneseStatus,
-                    size = "17 MB",
-                    onDownload = {
-                        actions.call(TranslationActions.DICTIONARY_DOWNLOAD, "japanese")
-                    },
-                    onDelete = {
-                        actions.call(TranslationActions.DICTIONARY_DELETE, "japanese")
-                    },
-                    tr = tr,
-                )
+                if (!romanizationScriptAI) {
+                    Text(
+                        tr(
+                            "noteTransliterationTargetDisabled",
+                            "Google Translate supports only Latin (romaji) transliteration. Choose Gemini, OpenRouter, or a third-party LLM as the transliteration provider to use other scripts.",
+                        ),
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                        style = MiuixTheme.textStyles.footnote1,
+                    )
+                }
+                if (romanizationGemini) {
+                    ChoiceDropdown(
+                        backdrop = backdrop,
+                        title = tr("labelGeminiRomanizationModel", "Gemini AI transliteration model"),
+                        summary = tr(
+                            "descGeminiRomanizationModel",
+                            "Choose the Gemini AI model for transliteration.",
+                        ),
+                        options = GeminiRomanizationModelOptions,
+                        selectedValue = geminiRomanizationModel,
+                        onSelectedValueChange = {
+                            geminiRomanizationModelState.value = it
+                            actions.set("geminiRomanizationModel", it)
+                        },
+                    )
+                }
+                if (offlineRomanization) {
+                    val japaneseStatus = dictionaryStatus(state, "japanese")
+                    DictionaryEditor(
+                        title = tr("labelOfflineJapaneseDict", "Offline Japanese Dictionary (Kuromoji)"),
+                        summary = tr(
+                            "descOfflineJapaneseDict",
+                            "Kuromoji's morphological analyzer dictionary (~17 MB) for more accurate Japanese pronunciation. Stored locally in your browser.",
+                        ),
+                        rawStatus = japaneseStatus,
+                        size = "17 MB",
+                        onDownload = {
+                            actions.call(TranslationActions.DICTIONARY_DOWNLOAD, "japanese")
+                        },
+                        onDelete = {
+                            actions.call(TranslationActions.DICTIONARY_DELETE, "japanese")
+                        },
+                        tr = tr,
+                    )
+                }
             }
         }
 
         if (translationAI || romanizationScriptAI) {
-            Text(
-                tr("categoryAdvancedPrompting", "Advanced Prompting (AI)"),
-                style = MiuixTheme.textStyles.title3,
-            )
-            Card(modifier = Modifier.fillMaxWidth()) {
-                if (translationAI) {
-                    SwitchPreference(
-                        title = tr("settingOverrideAIPrompt", "Override AI Translation Prompt"),
-                        summary = tr(
-                            "descOverrideAIPrompt",
-                            "Use a custom prompt for Gemini/OpenRouter translations. Use {targetLang} and {lyrics} placeholders.",
-                        ),
-                        checked = overrideTranslationPrompt.value,
-                        onCheckedChange = {
-                            overrideTranslationPrompt.value = it
-                            actions.set("overrideGeminiPrompt", it.toString())
-                        },
-                    )
-                    if (overrideTranslationPrompt.value) {
-                        LabeledTextField(
-                            title = tr("labelCustomAIPrompt", "Custom AI Translation Prompt"),
+            item(key = "translation-prompts") {
+                SettingsCategory(title = tr("categoryAdvancedPrompting", "Advanced Prompting (AI)"), insideMargin = PaddingValues(0.dp)) {
+                    if (translationAI) {
+                        SwitchPreference(
+                            title = tr("settingOverrideAIPrompt", "Override AI Translation Prompt"),
                             summary = tr(
-                                "helperCustomAIPrompt",
-                                "Customize the prompt sent to the AI for translations. Use {targetLang} for the target language",
+                                "descOverrideAIPrompt",
+                                "Use a custom prompt for Gemini/OpenRouter translations. Use {targetLang} and {lyrics} placeholders.",
                             ),
-                            value = translationPrompt.value,
-                            onValueChange = {
-                                translationPrompt.value = it
-                                actions.set("customGeminiPrompt", it)
+                            checked = overrideTranslationPrompt.value,
+                            onCheckedChange = {
+                                overrideTranslationPrompt.value = it
+                                actions.set("overrideGeminiPrompt", it.toString())
                             },
-                            placeholder = tr(
-                                "placeholderCustomTranslationPrompt",
-                                "Custom translation prompt...",
-                            ),
-                            multiline = true,
                         )
+                        if (overrideTranslationPrompt.value) {
+                            LabeledTextField(
+                                title = tr("labelCustomAIPrompt", "Custom AI Translation Prompt"),
+                                summary = tr(
+                                    "helperCustomAIPrompt",
+                                    "Customize the prompt sent to the AI for translations. Use {targetLang} for the target language",
+                                ),
+                                value = translationPrompt.value,
+                                onValueChange = {
+                                    translationPrompt.value = it
+                                    actions.set("customGeminiPrompt", it)
+                                },
+                                placeholder = tr(
+                                    "placeholderCustomTranslationPrompt",
+                                    "Custom translation prompt...",
+                                ),
+                                multiline = true,
+                            )
+                        }
                     }
-                }
-                if (romanizationScriptAI) {
-                    SwitchPreference(
-                        title = tr(
-                            "settingOverrideRomanizePrompt",
-                            "Override AI Romanization Prompt",
-                        ),
-                        summary = tr(
-                            "descOverrideRomanizePrompt",
-                            "Use a custom prompt for AI romanization.",
-                        ),
-                        checked = overrideRomanizationPrompt.value,
-                        onCheckedChange = {
-                            overrideRomanizationPrompt.value = it
-                            actions.set("overrideGeminiRomanizePrompt", it.toString())
-                        },
-                    )
-                    if (overrideRomanizationPrompt.value) {
-                        LabeledTextField(
+                    if (romanizationScriptAI) {
+                        SwitchPreference(
                             title = tr(
-                                "labelCustomRomanizePrompt",
-                                "Custom AI Romanization Prompt",
+                                "settingOverrideRomanizePrompt",
+                                "Override AI Romanization Prompt",
                             ),
                             summary = tr(
-                                "helperCustomRomanizePrompt",
-                                "Customize the prompt sent to the AI for romanization.",
+                                "descOverrideRomanizePrompt",
+                                "Use a custom prompt for AI romanization.",
                             ),
-                            value = romanizationPrompt.value,
-                            onValueChange = {
-                                romanizationPrompt.value = it
-                                actions.set("customGeminiRomanizePrompt", it)
+                            checked = overrideRomanizationPrompt.value,
+                            onCheckedChange = {
+                                overrideRomanizationPrompt.value = it
+                                actions.set("overrideGeminiRomanizePrompt", it.toString())
                             },
-                            placeholder = tr(
-                                "placeholderCustomRomanizationPrompt",
-                                "Custom romanization prompt...",
-                            ),
-                            multiline = true,
                         )
+                        if (overrideRomanizationPrompt.value) {
+                            LabeledTextField(
+                                title = tr(
+                                    "labelCustomRomanizePrompt",
+                                    "Custom AI Romanization Prompt",
+                                ),
+                                summary = tr(
+                                    "helperCustomRomanizePrompt",
+                                    "Customize the prompt sent to the AI for romanization.",
+                                ),
+                                value = romanizationPrompt.value,
+                                onValueChange = {
+                                    romanizationPrompt.value = it
+                                    actions.set("customGeminiRomanizePrompt", it)
+                                },
+                                placeholder = tr(
+                                    "placeholderCustomRomanizationPrompt",
+                                    "Custom romanization prompt...",
+                                ),
+                                multiline = true,
+                            )
+                        }
                     }
                 }
             }
         }
 
-        state.status["translation"]?.takeIf { it.isNotEmpty() }?.let {
-            Text(it, style = MiuixTheme.textStyles.footnote1)
+        state.status["translation"]?.takeIf { it.isNotEmpty() }?.let { message ->
+            item(key = "translation-status") {
+                Text(message, style = MiuixTheme.textStyles.footnote1)
+            }
         }
     }
 }
 
 @Composable
 private fun ChoiceDropdown(
+    backdrop: LayerBackdrop,
     title: String,
     summary: String,
     options: List<Option>,
@@ -947,14 +951,18 @@ private fun ChoiceDropdown(
     maxHeight: androidx.compose.ui.unit.Dp? = null,
 ) {
     val selectedIndex = options.indexOfFirst { it.value == selectedValue }.coerceAtLeast(0)
-    OverlayDropdownPreference(
+    GlassDropdownPreference(
+        backdrop = backdrop,
         items = options.map { it.label },
         selectedIndex = selectedIndex,
         title = title,
         summary = summary,
         modifier = modifier,
         enabled = enabled,
-        maxHeight = maxHeight,
+        sizing = GlassPopupSizing(
+            maxWidth = 360.dp,
+            maxHeight = maxHeight ?: GlassPopupDefaults.MaxHeight,
+        ),
         onSelectedIndexChange = { index ->
             options.getOrNull(index)?.let { onSelectedValueChange(it.value) }
         },
