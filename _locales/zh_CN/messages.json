@@ -1395,5 +1395,116 @@
   },
   "sourceNativeMainPinned": {
     "message": "固定在主来源组末位"
+  },
+  "playerAddToLibrary": {
+    "message": "添加到资料库"
+  },
+  "playerDeleteFromLibrary": {
+    "message": "从资料库中删除"
+  },
+  "playerDeleteFromLibraryConfirm": {
+    "message": "要从资料库和播放列表中移除这首歌吗？"
+  },
+  "playerLibraryUpdating": {
+    "message": "正在更新资料库…"
+  },
+  "playerLibraryAdded": {
+    "message": "已添加到资料库"
+  },
+  "playerLibraryRemoved": {
+    "message": "已从资料库中删除"
+  },
+  "playerLibraryUnavailable": {
+    "message": "此歌曲暂不支持资料库操作"
+  },
+  "playerLibraryFailed": {
+    "message": "无法更新资料库，请重试。"
+  },
+  "playerCancel": {
+    "message": "取消"
+  },
+  "playerAddToPlaylist": {
+    "message": "添加到播放列表"
+  },
+  "playerNewPlaylist": {
+    "message": "新建播放列表"
+  },
+  "playerNewPlaylistPlaceholder": {
+    "message": "播放列表名称"
+  },
+  "playerCreateAndAdd": {
+    "message": "创建并添加"
+  },
+  "playerPlaylistsLoading": {
+    "message": "正在加载播放列表…"
+  },
+  "playerPlaylistsEmpty": {
+    "message": "没有可编辑的播放列表"
+  },
+  "playerPlaylistsLoadFailed": {
+    "message": "无法加载播放列表"
+  },
+  "playerPlaylistAdded": {
+    "message": "已添加到播放列表"
+  },
+  "playerPlaylistAddFailed": {
+    "message": "添加到播放列表失败，请重试。"
+  },
+  "playerPlaylistCreated": {
+    "message": "已创建播放列表并添加歌曲"
+  },
+  "playerPlaylistCreateFailed": {
+    "message": "创建播放列表失败，请重试。"
+  },
+  "playerCreateStation": {
+    "message": "创建电台"
+  },
+  "playerCreatingStation": {
+    "message": "正在创建电台…"
+  },
+  "playerStationCreated": {
+    "message": "已创建并开始播放电台"
+  },
+  "playerStationUnavailable": {
+    "message": "此歌曲暂不支持创建电台"
+  },
+  "playerStationFailed": {
+    "message": "创建电台失败，请重试。"
+  },
+  "playerSuggestLess": {
+    "message": "减少推荐"
+  },
+  "playerUndoSuggestLess": {
+    "message": "撤回减少推荐"
+  },
+  "playerSuggestLessAdded": {
+    "message": "已减少此类推荐"
+  },
+  "playerSuggestLessRemoved": {
+    "message": "已撤回减少推荐"
+  },
+  "playerSuggestLessUnavailable": {
+    "message": "此歌曲暂不支持减少推荐"
+  },
+  "playerSuggestLessFailed": {
+    "message": "更新推荐偏好失败，请重试。"
+  },
+  "playerShare": {
+    "message": "分享"
+  },
+  "playerShareFailed": {
+    "message": "无法打开系统分享"
+  },
+  "playerCopyLink": {
+    "message": "复制链接"
+  },
+  "playerLinkCopied": {
+    "message": "已复制链接"
+  },
+  "playerCopyLinkFailed": {
+    "message": "复制链接失败"
+  },
+  "playerMoreSettings": {
+    "message": "播放器设置"
   }
 }

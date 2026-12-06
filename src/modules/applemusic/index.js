@@ -257,7 +257,7 @@ function injectPlatformCSS() {
 function sendPlayerCommand(command, value) {
     return new Promise((resolve, reject) => {
         const requestId = `lyplus-${Date.now()}-${++commandSequence}`;
-        const timer = setTimeout(() => { pendingCommands.delete(requestId); reject(new Error('Apple Music did not respond. Try the native player.')); }, ['nativeTTML', 'lyricsLanguage'].includes(command) ? 16000 : ['queuePlay', 'favorite', 'favoriteState'].includes(command) ? 12000 : command === 'catalogMetadata' ? 10000 : 6000);
+        const timer = setTimeout(() => { pendingCommands.delete(requestId); reject(new Error('Apple Music did not respond. Try the native player.')); }, ['nativeTTML', 'lyricsLanguage', 'libraryPlaylists'].includes(command) ? 16000 : ['queuePlay', 'favorite', 'favoriteState', 'suggestLess', 'library', 'createStation', 'addToPlaylist', 'createPlaylist'].includes(command) ? 12000 : command === 'catalogMetadata' ? 10000 : 6000);
         pendingCommands.set(requestId, { resolve, reject, timer });
         window.postMessage({ type: 'LYPLUS_PLAYER_COMMAND', command, value, requestId }, window.location.origin);
     });
@@ -569,6 +569,7 @@ function mountAMLL() {
     const plane = document.createElement('div');
     const scrim = document.createElement('div');
     const frame = document.createElement('iframe');
+    frame.allow = 'clipboard-write; web-share';
     host.id = 'lyplus-amll-scene';
     plane.className = 'lyplus-amll-plane';
     scrim.className = 'lyplus-amll-scrim';

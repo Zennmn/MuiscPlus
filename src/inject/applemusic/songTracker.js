@@ -21,9 +21,14 @@
   let lastQueuePosition;
   const QUEUE_LIMIT = 100;
   let favoriteState = null;
+  let suggestLessState = null;
+  let inLibraryState = null;
+  let librarySongId = null;
   let favoriteStateSongId = null;
   let favoriteRead;
   let favoriteWrite;
+  let suggestLessWrite;
+  let libraryWrite;
   let favoriteGeneration = 0;
   let favoriteReadError = null;
   let timelineElement = null;
@@ -54,11 +59,17 @@
 
   function favoriteSnapshot() {
     const id = songInfo?.appleId || null;
-    const known = typeof id === 'string' && /^\d+$/.test(id) && favoriteStateSongId === id && typeof favoriteState === 'boolean';
+    const validSong = typeof id === 'string' && /^\d+$/.test(id) && !songInfo?.isVideo;
+    const known = validSong && favoriteStateSongId === id && typeof favoriteState === 'boolean';
+    const ready = !!(known && !favoriteWrite && !suggestLessWrite && !libraryWrite && !favoriteReadError && favoriteRead?.id !== id && musicApiHeaders());
     return {
       favoriteSongId: id,
       isFavorited: known ? favoriteState : null,
-      canFavorite: !!(known && !songInfo.isVideo && !favoriteWrite && !favoriteReadError && favoriteRead?.id !== id && musicApiHeaders()),
+      canFavorite: ready,
+      isSuggestedLess: known && typeof suggestLessState === 'boolean' ? suggestLessState : null,
+      canSuggestLess: ready,
+      inLibrary: known && typeof inLibraryState === 'boolean' ? inLibraryState : null,
+      canLibrary: ready,
     };
   }
 
@@ -68,11 +79,40 @@
     favoriteRead?.controller?.abort();
     favoriteRead = null;
     favoriteState = null;
+    suggestLessState = null;
+    inLibraryState = null;
+    librarySongId = null;
     favoriteStateSongId = null;
   }
 
+  function normalizeSongUrl(rawUrl, id) {
+    if (typeof rawUrl === 'string' && /^https:\/\/music\.apple\.com\//i.test(rawUrl)) {
+      try {
+        const parsed = new URL(rawUrl);
+        if (/\/album\//.test(parsed.pathname)) {
+          const segments = parsed.pathname.split('/');
+          const albumIndex = segments.indexOf('album');
+          const songId = parsed.searchParams.get('i') || (typeof id === 'string' && /^\d+$/.test(id) ? id : '');
+          if (albumIndex !== -1 && songId) {
+            segments[albumIndex] = 'song';
+            segments[segments.length - 1] = songId;
+            parsed.pathname = segments.join('/');
+            parsed.searchParams.delete('i');
+            return parsed.toString();
+          }
+        }
+        return parsed.toString();
+      } catch (_) { }
+    }
+    if (typeof id === 'string' && /^\d+$/.test(id)) {
+      const storefront = validStorefront(location.pathname.split('/')[1]) || validStorefront(music?.storefrontId) || 'us';
+      return `https://music.apple.com/${storefront}/song/${id}`;
+    }
+    return '';
+  }
+
   async function readFavoriteState(songId = songInfo?.appleId) {
-    if (typeof songId !== 'string' || !/^\d+$/.test(songId) || songInfo?.appleId !== songId || songInfo.isVideo || favoriteWrite) return null;
+    if (typeof songId !== 'string' || !/^\d+$/.test(songId) || songInfo?.appleId !== songId || songInfo.isVideo || favoriteWrite || suggestLessWrite || libraryWrite) return null;
     if (favoriteRead?.id === songId) return favoriteRead.promise;
     favoriteRead?.controller?.abort();
     favoriteRead = null;
@@ -82,6 +122,9 @@
       if (generation === favoriteGeneration && songInfo?.appleId === songId) {
         favoriteStateSongId = songId;
         favoriteState = null;
+        suggestLessState = null;
+        inLibraryState = null;
+        librarySongId = null;
         favoriteReadError = 'playerFavoriteSignIn';
         publishState(true);
       }
@@ -95,11 +138,14 @@
     const timeout = setTimeout(() => controller.abort(), 8000);
     entry.promise = (async () => {
       let value = null;
+      let nextSuggestLess = null;
+      let nextInLibrary = null;
+      let nextLibraryId = null;
       let errorCode = 'playerFavoriteLoadFailed';
       try {
         const storefront = await getAccountStorefront(headers) || validStorefront(music?.storefrontId) || 'us';
         // Match Apple Music Web's personalized library-relationship request.
-        // Its Favorites UI maps the explicitly requested personalRating to a star.
+        // Its UI maps personalRating (1 / -1), inLibrary and relationships.library from this response.
         const query = new URLSearchParams({
           'ids[songs]': songId, 'fields[songs]': 'inLibrary,personalRating',
           relate: 'library', 'omit[resource]': 'autos', platform: 'web', 'format[resources]': 'map',
@@ -115,6 +161,10 @@
           if (song?.attributes && typeof song.attributes === 'object') {
             value = typeof song.attributes.inFavorites === 'boolean'
               ? song.attributes.inFavorites : song.attributes.personalRating === 1;
+            nextSuggestLess = song.attributes.personalRating === -1;
+            nextLibraryId = song.relationships?.library?.data?.[0]?.id || null;
+            nextInLibrary = typeof song.attributes.inLibrary === 'boolean'
+              ? song.attributes.inLibrary : Boolean(nextLibraryId);
           }
         }
       } catch (_) { /* Keep the state unknown when the account request fails. */ }
@@ -122,14 +172,23 @@
         clearTimeout(timeout);
         if (favoriteRead === entry) favoriteRead = null;
       }
-      if (generation === favoriteGeneration && songInfo?.appleId === songId && !favoriteWrite) {
+      if (generation === favoriteGeneration && songInfo?.appleId === songId && !favoriteWrite && !suggestLessWrite && !libraryWrite) {
         syncSong();
-        if (generation !== favoriteGeneration || songInfo?.appleId !== songId || favoriteWrite) return value;
+        if (generation !== favoriteGeneration || songInfo?.appleId !== songId || favoriteWrite || suggestLessWrite || libraryWrite) return value;
         favoriteStateSongId = songId;
         favoriteReadError = value === null ? errorCode : null;
         // Keep the last confirmed state through a transient refresh failure.
-        if (value !== null) favoriteState = value;
-        else if (errorCode === 'playerFavoriteSignIn') favoriteState = null;
+        if (value !== null) {
+          favoriteState = value;
+          suggestLessState = nextSuggestLess;
+          inLibraryState = nextInLibrary;
+          librarySongId = nextLibraryId || (nextInLibrary ? librarySongId : null);
+        } else if (errorCode === 'playerFavoriteSignIn') {
+          favoriteState = null;
+          suggestLessState = null;
+          inLibraryState = null;
+          librarySongId = null;
+        }
         publishState(true);
       }
       return value;
@@ -157,6 +216,176 @@
     } catch (error) {
       if (error?.code) throw error;
       throw playerError('playerFavoriteFailed', controller.signal.aborted ? 'Apple Music favorites update timed out' : 'Unable to update Apple Music favorites');
+    } finally { clearTimeout(timeout); }
+  }
+
+  async function writeSuggestLessState(songId, suggestLess) {
+    const headers = musicApiHeaders();
+    if (!headers) throw playerError('playerFavoriteSignIn', 'Apple Music account authorization is unavailable');
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 8000);
+    try {
+      const init = suggestLess
+        ? {
+            method: 'PUT',
+            headers: { ...headers, 'Content-Type': 'application/json' },
+            body: JSON.stringify({ attributes: { value: -1 }, type: 'rating' }),
+            credentials: 'include',
+            signal: controller.signal,
+          }
+        : {
+            method: 'DELETE',
+            headers,
+            credentials: 'include',
+            signal: controller.signal,
+          };
+      const response = await fetch(`https://amp-api.music.apple.com/v1/me/ratings/songs/${encodeURIComponent(songId)}`, init);
+      if (response.status === 401 || response.status === 403) {
+        throw playerError('playerFavoriteSignIn', 'Apple Music account authorization was rejected');
+      }
+      if (!response.ok) throw playerError('playerSuggestLessFailed', `Apple Music rejected the rating update (${response.status})`);
+    } catch (error) {
+      if (error?.code) throw error;
+      throw playerError('playerSuggestLessFailed', controller.signal.aborted ? 'Apple Music rating update timed out' : 'Unable to update Apple Music rating');
+    } finally { clearTimeout(timeout); }
+  }
+
+  async function lookupLibrarySongId(songId, headers, signal) {
+    const storefront = await getAccountStorefront(headers) || validStorefront(music?.storefrontId) || 'us';
+    const query = new URLSearchParams({
+      'ids[songs]': songId, 'fields[songs]': 'inLibrary',
+      relate: 'library', 'omit[resource]': 'autos', platform: 'web', 'format[resources]': 'map',
+    });
+    const response = await fetch(`https://amp-api.music.apple.com/v1/catalog/${storefront}?${query}`, {
+      headers, credentials: 'include', cache: 'no-store', signal,
+    });
+    if (response.status === 401 || response.status === 403) {
+      throw playerError('playerFavoriteSignIn', 'Apple Music account authorization was rejected');
+    }
+    if (!response.ok) return null;
+    const body = await response.json().catch(() => null);
+    const song = body?.resources?.songs?.[songId] || (Array.isArray(body?.data)
+      ? body.data.find(item => item?.type === 'songs' && String(item.id) === songId) : null);
+    return song?.relationships?.library?.data?.[0]?.id || null;
+  }
+
+  async function writeLibraryState(songId, add, existingLibraryId) {
+    const headers = musicApiHeaders();
+    if (!headers) throw playerError('playerFavoriteSignIn', 'Apple Music account authorization is unavailable');
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 10000);
+    try {
+      if (add) {
+        const query = new URLSearchParams({ 'ids[songs]': songId, representation: 'ids' });
+        const response = await fetch(`https://amp-api.music.apple.com/v1/me/library?${query}`, {
+          method: 'POST', headers, credentials: 'include', signal: controller.signal,
+        });
+        if (response.status === 401 || response.status === 403) {
+          throw playerError('playerFavoriteSignIn', 'Apple Music account authorization was rejected');
+        }
+        if (!response.ok) throw playerError('playerLibraryFailed', `Apple Music rejected the library update (${response.status})`);
+        const body = await response.json().catch(() => null);
+        return body?.data?.[0]?.id || null;
+      }
+      const targetLibraryId = existingLibraryId || await lookupLibrarySongId(songId, headers, controller.signal);
+      if (!targetLibraryId) throw playerError('playerLibraryUnavailable', 'This song could not be located in your Apple Music library');
+      const response = await fetch(`https://amp-api.music.apple.com/v1/me/library/songs/${encodeURIComponent(targetLibraryId)}`, {
+        method: 'DELETE', headers, credentials: 'include', signal: controller.signal,
+      });
+      if (response.status === 401 || response.status === 403) {
+        throw playerError('playerFavoriteSignIn', 'Apple Music account authorization was rejected');
+      }
+      if (!response.ok) throw playerError('playerLibraryFailed', `Apple Music rejected the library removal (${response.status})`);
+      return null;
+    } catch (error) {
+      if (error?.code) throw error;
+      throw playerError('playerLibraryFailed', controller.signal.aborted ? 'Apple Music library update timed out' : 'Unable to update Apple Music library');
+    } finally { clearTimeout(timeout); }
+  }
+
+  async function fetchEditablePlaylists() {
+    const headers = musicApiHeaders();
+    if (!headers) throw playerError('playerFavoriteSignIn', 'Apple Music account authorization is unavailable');
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 12000);
+    try {
+      const items = [];
+      let nextUrl = 'https://amp-api.music.apple.com/v1/me/library/playlists?limit=100';
+      for (let page = 0; page < 5 && nextUrl; page++) {
+        const response = await fetch(nextUrl, { headers, credentials: 'include', cache: 'no-store', signal: controller.signal });
+        if (response.status === 401 || response.status === 403) {
+          throw playerError('playerFavoriteSignIn', 'Apple Music account authorization was rejected');
+        }
+        if (!response.ok) throw playerError('playerPlaylistsLoadFailed', `Apple Music rejected playlists request (${response.status})`);
+        const body = await response.json();
+        for (const entry of Array.isArray(body?.data) ? body.data : []) {
+          if (!entry?.id || entry.attributes?.canEdit !== true) continue;
+          items.push({
+            id: String(entry.id),
+            name: String(entry.attributes.name || ''),
+            artwork: String(entry.attributes.artwork?.url || '').replaceAll('{w}', '96').replaceAll('{h}', '96'),
+          });
+        }
+        nextUrl = typeof body?.next === 'string' && body.next.startsWith('/')
+          ? `https://amp-api.music.apple.com${body.next}` : null;
+      }
+      return { items };
+    } catch (error) {
+      if (error?.code) throw error;
+      throw playerError('playerPlaylistsLoadFailed', controller.signal.aborted ? 'Loading Apple Music playlists timed out' : 'Unable to load Apple Music playlists');
+    } finally { clearTimeout(timeout); }
+  }
+
+  async function addTrackToPlaylist(songId, playlistId) {
+    const headers = musicApiHeaders();
+    if (!headers) throw playerError('playerFavoriteSignIn', 'Apple Music account authorization is unavailable');
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 10000);
+    try {
+      const response = await fetch(`https://amp-api.music.apple.com/v1/me/library/playlists/${encodeURIComponent(playlistId)}/tracks?representation=resources`, {
+        method: 'POST',
+        headers: { ...headers, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ data: [{ id: songId, type: 'songs' }] }),
+        credentials: 'include',
+        signal: controller.signal,
+      });
+      if (response.status === 401 || response.status === 403) {
+        throw playerError('playerFavoriteSignIn', 'Apple Music account authorization was rejected');
+      }
+      if (!response.ok) throw playerError('playerPlaylistAddFailed', `Apple Music rejected adding to playlist (${response.status})`);
+      return { ok: true, playlistId };
+    } catch (error) {
+      if (error?.code) throw error;
+      throw playerError('playerPlaylistAddFailed', controller.signal.aborted ? 'Adding to playlist timed out' : 'Unable to add song to playlist');
+    } finally { clearTimeout(timeout); }
+  }
+
+  async function createLibraryPlaylist(songId, name) {
+    const headers = musicApiHeaders();
+    if (!headers) throw playerError('playerFavoriteSignIn', 'Apple Music account authorization is unavailable');
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 10000);
+    try {
+      const response = await fetch('https://amp-api.music.apple.com/v1/me/library/playlists', {
+        method: 'POST',
+        headers: { ...headers, 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          attributes: { name, description: '' },
+          relationships: { tracks: { data: [{ id: songId, type: 'songs' }] } },
+        }),
+        credentials: 'include',
+        signal: controller.signal,
+      });
+      if (response.status === 401 || response.status === 403) {
+        throw playerError('playerFavoriteSignIn', 'Apple Music account authorization was rejected');
+      }
+      if (!response.ok) throw playerError('playerPlaylistCreateFailed', `Apple Music rejected playlist creation (${response.status})`);
+      const body = await response.json().catch(() => null);
+      const created = body?.data?.[0];
+      return { ok: true, id: created?.id ? String(created.id) : '', name: created?.attributes?.name || name };
+    } catch (error) {
+      if (error?.code) throw error;
+      throw playerError('playerPlaylistCreateFailed', controller.signal.aborted ? 'Creating playlist timed out' : 'Unable to create playlist');
     } finally { clearTimeout(timeout); }
   }
 
@@ -601,12 +830,19 @@
     const attrs = item?.attributes;
     if (!attrs) { songInfo = null; emit('LYPLUS_SONG_CHANGED', { songInfo: null }); publishState(true); return; }
     const params = attrs.playParams || {};
+    const appleId = String(params.catalogId || params.id || item.id);
+    if (changed) {
+      const candidateLibId = typeof params.id === 'string' && /^i\./.test(params.id) ? params.id
+        : typeof item.id === 'string' && /^i\./.test(item.id) ? item.id : null;
+      if (candidateLibId) librarySongId = candidateLibId;
+    }
     songInfo = {
       title: attrs.name || '', artist: attrs.artistName || '', album: attrs.albumName || '',
       appleMusicLyricsPending: params.kind !== 'music-videos',
       duration: (Number(attrs.durationInMillis) || 0) / 1000,
       artwork: (attrs.artwork?.url || '').replaceAll('{w}', '800').replaceAll('{h}', '800'),
-      appleId: String(params.catalogId || params.id || item.id), isVideo: params.kind === 'music-videos', appleMusicLyricsLanguage: lyricsLanguage,
+      appleId, isVideo: params.kind === 'music-videos', appleMusicLyricsLanguage: lyricsLanguage,
+      url: normalizeSongUrl(attrs.url, appleId),
     };
     emit('LYPLUS_SONG_CHANGED', { songInfo }); // Do not hold up the cover/UI on a lyrics request.
     publishState(true);
@@ -751,7 +987,7 @@
       if (!musicApiHeaders()) throw playerError('playerFavoriteSignIn', 'Apple Music account authorization is unavailable');
       if (requestedId !== id) throw playerError('playerFavoriteSongChanged', 'The favorite request does not match the current song');
       if (typeof value?.favorited !== 'boolean') throw playerError('playerFavoriteUnavailable', 'Invalid favorite state');
-      if (favoriteWrite) throw playerError('playerFavoriteFailed', 'An Apple Music favorites update is already in progress');
+      if (favoriteWrite || suggestLessWrite || libraryWrite) throw playerError('playerFavoriteFailed', 'An Apple Music account update is already in progress');
       if (favoriteRead?.id === id || favoriteStateSongId !== id || typeof favoriteState !== 'boolean') {
         throw playerError('playerFavoriteUnavailable', 'The Apple Music favorite state is not available yet');
       }
@@ -770,7 +1006,10 @@
           readFavoriteState();
           throw playerError('playerFavoriteSongChanged', 'The current song changed during the favorites update');
         }
-        if (error?.code === 'playerFavoriteSignIn') { favoriteState = null; favoriteReadError = error.code; }
+        if (error?.code === 'playerFavoriteSignIn') {
+          favoriteState = null; suggestLessState = null; inLibraryState = null; librarySongId = null;
+          favoriteReadError = error.code;
+        }
         publishState(true);
         if (error?.code) throw error;
         throw playerError('playerFavoriteFailed', error?.message || 'Unable to update the Apple Music favorite');
@@ -783,9 +1022,146 @@
       }
       favoriteStateSongId = id;
       favoriteState = value.favorited;
+      if (value.favorited) suggestLessState = false;
       favoriteReadError = null;
       publishState(true);
       return favoriteSnapshot();
+    }
+    if (command === 'suggestLess') {
+      syncSong();
+      const id = songInfo?.appleId || null;
+      const requestedId = typeof value?.songId === 'string' ? value.songId : '';
+      if (requestedId && id && requestedId !== id) throw playerError('playerFavoriteSongChanged', 'The current song changed');
+      if (!id || songInfo.isVideo || !/^\d+$/.test(id)) throw playerError('playerSuggestLessUnavailable', 'Suggest Less is unavailable for this song');
+      if (!musicApiHeaders()) throw playerError('playerFavoriteSignIn', 'Apple Music account authorization is unavailable');
+      if (requestedId !== id) throw playerError('playerFavoriteSongChanged', 'The request does not match the current song');
+      if (typeof value?.suggestLess !== 'boolean') throw playerError('playerSuggestLessUnavailable', 'Invalid Suggest Less state');
+      if (favoriteWrite || suggestLessWrite || libraryWrite) throw playerError('playerSuggestLessFailed', 'An Apple Music account update is already in progress');
+      if (favoriteStateSongId === id && suggestLessState === value.suggestLess) return favoriteSnapshot();
+
+      const generation = ++favoriteGeneration;
+      favoriteRead?.controller?.abort();
+      favoriteRead = null;
+      suggestLessWrite = { id, generation };
+      publishState(true);
+      try { await writeSuggestLessState(id, value.suggestLess); }
+      catch (error) {
+        suggestLessWrite = null;
+        syncSong();
+        if (generation !== favoriteGeneration || songInfo?.appleId !== id) {
+          readFavoriteState();
+          throw playerError('playerFavoriteSongChanged', 'The current song changed during the rating update');
+        }
+        if (error?.code === 'playerFavoriteSignIn') {
+          favoriteState = null; suggestLessState = null; inLibraryState = null; librarySongId = null;
+          favoriteReadError = error.code;
+        }
+        publishState(true);
+        if (error?.code) throw error;
+        throw playerError('playerSuggestLessFailed', error?.message || 'Unable to update Suggest Less');
+      }
+      syncSong();
+      suggestLessWrite = null;
+      if (generation !== favoriteGeneration || songInfo?.appleId !== id) {
+        readFavoriteState();
+        throw playerError('playerFavoriteSongChanged', 'The current song changed during the rating update');
+      }
+      favoriteStateSongId = id;
+      suggestLessState = value.suggestLess;
+      if (value.suggestLess) favoriteState = false;
+      favoriteReadError = null;
+      publishState(true);
+      return favoriteSnapshot();
+    }
+    if (command === 'library') {
+      syncSong();
+      const id = songInfo?.appleId || null;
+      const requestedId = typeof value?.songId === 'string' ? value.songId : '';
+      if (requestedId && id && requestedId !== id) throw playerError('playerFavoriteSongChanged', 'The current song changed');
+      if (!id || songInfo.isVideo || !/^\d+$/.test(id)) throw playerError('playerLibraryUnavailable', 'Library actions are unavailable for this song');
+      if (!musicApiHeaders()) throw playerError('playerFavoriteSignIn', 'Apple Music account authorization is unavailable');
+      if (requestedId !== id) throw playerError('playerFavoriteSongChanged', 'The request does not match the current song');
+      if (typeof value?.inLibrary !== 'boolean') throw playerError('playerLibraryUnavailable', 'Invalid library state');
+      if (favoriteWrite || suggestLessWrite || libraryWrite) throw playerError('playerLibraryFailed', 'An Apple Music account update is already in progress');
+      if (favoriteStateSongId === id && inLibraryState === value.inLibrary) return favoriteSnapshot();
+
+      const generation = ++favoriteGeneration;
+      favoriteRead?.controller?.abort();
+      favoriteRead = null;
+      libraryWrite = { id, generation };
+      publishState(true);
+      let nextLibraryId = null;
+      try { nextLibraryId = await writeLibraryState(id, value.inLibrary, librarySongId); }
+      catch (error) {
+        libraryWrite = null;
+        syncSong();
+        if (generation !== favoriteGeneration || songInfo?.appleId !== id) {
+          readFavoriteState();
+          throw playerError('playerFavoriteSongChanged', 'The current song changed during the library update');
+        }
+        if (error?.code === 'playerFavoriteSignIn') {
+          favoriteState = null; suggestLessState = null; inLibraryState = null; librarySongId = null;
+          favoriteReadError = error.code;
+        }
+        publishState(true);
+        if (error?.code) throw error;
+        throw playerError('playerLibraryFailed', error?.message || 'Unable to update your Apple Music library');
+      }
+      syncSong();
+      libraryWrite = null;
+      if (generation !== favoriteGeneration || songInfo?.appleId !== id) {
+        readFavoriteState();
+        throw playerError('playerFavoriteSongChanged', 'The current song changed during the library update');
+      }
+      favoriteStateSongId = id;
+      inLibraryState = value.inLibrary;
+      librarySongId = value.inLibrary ? (nextLibraryId || librarySongId) : null;
+      favoriteReadError = null;
+      publishState(true);
+      return favoriteSnapshot();
+    }
+    if (command === 'createStation') {
+      syncSong();
+      const id = songInfo?.appleId || null;
+      const requestedId = typeof value?.songId === 'string' ? value.songId : id;
+      if (!id || songInfo.isVideo || !/^\d+$/.test(id)) throw playerError('playerStationUnavailable', 'Create Station is unavailable for this song');
+      if (requestedId !== id) throw playerError('playerFavoriteSongChanged', 'The current song changed');
+      const setQueueTarget = method('setQueue');
+      const playTarget = method('play');
+      if (!setQueueTarget || !playTarget) throw playerError('playerStationFailed', 'Station playback is unavailable');
+      try {
+        const descriptor = {
+          station: `ra.${id}`,
+          context: { featureName: 'now_playing' },
+          ...(lyricsLanguage ? { parameters: { l: lyricsLanguage } } : {}),
+        };
+        await setQueueTarget.setQueue(descriptor);
+        await playTarget.play();
+        syncSong(true);
+        publishState(true);
+        return { ok: true, station: descriptor.station };
+      } catch (error) {
+        syncSong();
+        publishState(true);
+        throw playerError('playerStationFailed', error?.message || 'Unable to create station');
+      }
+    }
+    if (command === 'libraryPlaylists') {
+      return fetchEditablePlaylists();
+    }
+    if (command === 'addToPlaylist') {
+      syncSong();
+      const songId = typeof value?.songId === 'string' && /^\d+$/.test(value.songId) ? value.songId : '';
+      const playlistId = typeof value?.playlistId === 'string' ? value.playlistId.trim() : '';
+      if (!songId || !playlistId) throw playerError('playerPlaylistAddFailed', 'Invalid playlist request');
+      return addTrackToPlaylist(songId, playlistId);
+    }
+    if (command === 'createPlaylist') {
+      syncSong();
+      const songId = typeof value?.songId === 'string' && /^\d+$/.test(value.songId) ? value.songId : '';
+      const name = typeof value?.name === 'string' ? value.name.trim() : '';
+      if (!songId || !name || name.length > 200) throw playerError('playerPlaylistCreateFailed', 'Invalid playlist name');
+      return createLibraryPlaylist(songId, name);
     }
     const calls = { playPause: read('isPlaying', false) ? 'pause' : 'play', previous: 'skipToPreviousItem', next: 'skipToNextItem', seek: 'seekToTime' };
     if (Object.hasOwn(calls, command)) {

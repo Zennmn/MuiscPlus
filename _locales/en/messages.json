@@ -1397,5 +1397,116 @@
   },
   "sourceNativeMainPinned": {
     "message": "Always last in the main group"
+  },
+  "playerAddToLibrary": {
+    "message": "Add to Library"
+  },
+  "playerDeleteFromLibrary": {
+    "message": "Delete from Library"
+  },
+  "playerDeleteFromLibraryConfirm": {
+    "message": "Remove this song from your library and playlists?"
+  },
+  "playerLibraryUpdating": {
+    "message": "Updating library…"
+  },
+  "playerLibraryAdded": {
+    "message": "Added to Library"
+  },
+  "playerLibraryRemoved": {
+    "message": "Removed from Library"
+  },
+  "playerLibraryUnavailable": {
+    "message": "Library actions are unavailable for this song"
+  },
+  "playerLibraryFailed": {
+    "message": "Unable to update your library. Try again."
+  },
+  "playerCancel": {
+    "message": "Cancel"
+  },
+  "playerAddToPlaylist": {
+    "message": "Add to Playlist"
+  },
+  "playerNewPlaylist": {
+    "message": "New Playlist"
+  },
+  "playerNewPlaylistPlaceholder": {
+    "message": "Playlist name"
+  },
+  "playerCreateAndAdd": {
+    "message": "Create & Add"
+  },
+  "playerPlaylistsLoading": {
+    "message": "Loading playlists…"
+  },
+  "playerPlaylistsEmpty": {
+    "message": "No editable playlists found"
+  },
+  "playerPlaylistsLoadFailed": {
+    "message": "Unable to load playlists"
+  },
+  "playerPlaylistAdded": {
+    "message": "Added to playlist"
+  },
+  "playerPlaylistAddFailed": {
+    "message": "Unable to add to playlist. Try again."
+  },
+  "playerPlaylistCreated": {
+    "message": "Created playlist and added song"
+  },
+  "playerPlaylistCreateFailed": {
+    "message": "Unable to create playlist. Try again."
+  },
+  "playerCreateStation": {
+    "message": "Create Station"
+  },
+  "playerCreatingStation": {
+    "message": "Creating station…"
+  },
+  "playerStationCreated": {
+    "message": "Station started"
+  },
+  "playerStationUnavailable": {
+    "message": "Create Station is unavailable for this song"
+  },
+  "playerStationFailed": {
+    "message": "Unable to create station. Try again."
+  },
+  "playerSuggestLess": {
+    "message": "Suggest Less"
+  },
+  "playerUndoSuggestLess": {
+    "message": "Undo Suggest Less"
+  },
+  "playerSuggestLessAdded": {
+    "message": "We’ll suggest less like this"
+  },
+  "playerSuggestLessRemoved": {
+    "message": "Removed Suggest Less"
+  },
+  "playerSuggestLessUnavailable": {
+    "message": "Suggest Less is unavailable for this song"
+  },
+  "playerSuggestLessFailed": {
+    "message": "Unable to update recommendation. Try again."
+  },
+  "playerShare": {
+    "message": "Share"
+  },
+  "playerShareFailed": {
+    "message": "Unable to open share sheet"
+  },
+  "playerCopyLink": {
+    "message": "Copy Link"
+  },
+  "playerLinkCopied": {
+    "message": "Link copied"
+  },
+  "playerCopyLinkFailed": {
+    "message": "Unable to copy link"
+  },
+  "playerMoreSettings": {
+    "message": "Player settings"
   }
 }

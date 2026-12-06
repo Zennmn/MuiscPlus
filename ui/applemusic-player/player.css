@@ -179,6 +179,14 @@
   overflow-y: auto;
   overscroll-behavior: contain;
   scrollbar-width: none;
+  will-change: transform, opacity;
+}
+.lyplus-amll-menu-page[data-exiting="true"] {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  pointer-events: none;
 }
 .lyplus-amll-menu-page::-webkit-scrollbar {
   display: none;
@@ -214,6 +222,7 @@
 }
 .lyplus-amll-menu-group > .lyplus-amll-menu-item + .lyplus-amll-menu-item,
 .lyplus-amll-menu-group > .lyplus-amll-offset-row + .lyplus-amll-menu-item,
+.lyplus-amll-menu-group > .lyplus-amll-menu-note + .lyplus-amll-menu-item,
 .lyplus-amll-menu-group > .lyplus-amll-menu-metrics + .lyplus-amll-menu-item {
   border-top: 0.5px solid rgba(255, 255, 255, 0.1);
 }
@@ -285,16 +294,16 @@
 }
 .lyplus-amll-menu-icon {
   flex: 0 0 auto;
-  width: 15px;
-  height: 15px;
+  width: 19px;
+  height: 19px;
   display: grid;
   place-items: center;
-  color: rgba(255, 255, 255, 0.8);
+  color: rgba(255, 255, 255, 0.88);
   transition: color 140ms ease;
 }
 .lyplus-amll-menu-icon svg {
-  width: 15px;
-  height: 15px;
+  width: 19px;
+  height: 19px;
   display: block;
 }
 .lyplus-amll-menu-item:hover:not(:disabled) .lyplus-amll-menu-icon {
@@ -308,33 +317,33 @@
 }
 .lyplus-amll-menu-chevron {
   flex: 0 0 auto;
-  width: 13px;
-  height: 13px;
+  width: 14px;
+  height: 14px;
   display: grid;
   place-items: center;
-  color: rgba(255, 255, 255, 0.44);
+  color: rgba(255, 255, 255, 0.48);
   transition: transform 180ms cubic-bezier(0.22, 1, 0.36, 1), color 140ms ease;
 }
 .lyplus-amll-menu-chevron svg {
-  width: 13px;
-  height: 13px;
+  width: 14px;
+  height: 14px;
   display: block;
 }
 .lyplus-amll-menu-nav:hover:not(:disabled) .lyplus-amll-menu-chevron {
   transform: translateX(2.5px);
-  color: rgba(255, 255, 255, 0.82);
+  color: rgba(255, 255, 255, 0.85);
 }
 .lyplus-amll-menu-check {
   flex: 0 0 auto;
-  width: 14px;
-  height: 14px;
+  width: 15px;
+  height: 15px;
   display: grid;
   place-items: center;
   color: rgba(255, 255, 255, 0.96);
 }
 .lyplus-amll-menu-check svg {
-  width: 14px;
-  height: 14px;
+  width: 15px;
+  height: 15px;
   display: block;
 }
 .lyplus-amll-menu-back {
@@ -448,6 +457,70 @@
 }
 .lyplus-amll-menu-status span {
   overflow-wrap: anywhere;
+}
+.lyplus-amll-menu-note {
+  padding: 10px 14px;
+  color: rgba(255, 255, 255, 0.64);
+  font-size: 12px;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+.lyplus-amll-menu-playlist-row {
+  justify-content: flex-start;
+  gap: 10px;
+}
+.lyplus-amll-menu-playlist-cover {
+  position: relative;
+  flex: 0 0 auto;
+  width: 24px;
+  height: 24px;
+  border-radius: 5px;
+  overflow: hidden;
+  display: grid;
+  place-items: center;
+  background: rgba(255, 255, 255, 0.12);
+  color: rgba(255, 255, 255, 0.45);
+  font-size: 11px;
+}
+.lyplus-amll-menu-playlist-cover img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.lyplus-amll-menu-ellipsis {
+  flex: 1 1 auto;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  overflow-wrap: normal;
+}
+.lyplus-amll-playlist-form-field {
+  padding: 10px 12px;
+  border-bottom: 0.5px solid rgba(255, 255, 255, 0.1);
+}
+.lyplus-amll-playlist-input {
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  height: 32px;
+  padding: 0 10px;
+  border: 0.5px solid rgba(255, 255, 255, 0.18);
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.09);
+  color: #ffffff;
+  font: inherit;
+  font-size: 13px;
+  color-scheme: dark;
+}
+.lyplus-amll-playlist-input::placeholder {
+  color: rgba(255, 255, 255, 0.42);
+}
+.lyplus-amll-playlist-input:focus {
+  outline: none;
+  border-color: rgba(255, 255, 255, 0.48);
+  background: rgba(255, 255, 255, 0.13);
 }
 .lyplus-amll-menu-metrics {
   display: grid;

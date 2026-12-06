@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 import { createRoot } from 'react-dom/client';
-import { AnimatePresence, MotionConfig, motion } from 'framer-motion';
+import { AnimatePresence, MotionConfig, motion, useIsPresent } from 'framer-motion';
 import { atom, createStore, Provider, useAtomValue } from 'jotai';
 import { PrebuiltLyricPlayer, lyricPlaybackReadyAtom, lyricSeekPositionAtom } from '../../vendor/amll/packages/react-full/src/components/PrebuiltLyricPlayer';
 import { ToggleIconButton } from '../../vendor/amll/packages/react-full/src/components/ToggleIconButton';
@@ -275,8 +275,8 @@ function AppleTranslateIcon() {
 
 const POPOVER_SPRING = { type: 'spring', stiffness: 460, damping: 32, mass: 0.72 };
 const POPOVER_EXIT = { duration: 0.15, ease: [0.32, 0.72, 0, 1] };
-const MENU_HEIGHT_SPRING = { type: 'spring', stiffness: 430, damping: 35, mass: 0.76 };
-const MENU_PAGE_SPRING = { type: 'spring', stiffness: 450, damping: 36, mass: 0.72 };
+const MENU_HEIGHT_SPRING = { type: 'spring', stiffness: 320, damping: 32, mass: 0.85 };
+const MENU_PAGE_SPRING = { type: 'spring', stiffness: 340, damping: 33, mass: 0.82 };
 const MENU_PAGE_VARIANTS = {
   enter: direction => ({ x: direction > 0 ? 22 : -22, opacity: 0 }),
   center: { x: 0, opacity: 1 },
@@ -302,50 +302,70 @@ function AnimatedCheck({ checked }) {
   </span>;
 }
 
-function AnimatedMenuBody({ pageKey, direction, maxHeight, children }) {
-  const contentRef = useRef(null);
-  const measuredOnceRef = useRef(false);
-  const [height, setHeight] = useState(null);
-  const [animatable, setAnimatable] = useState(false);
+function AnimatedMenuPage({ direction, onPresentNode, children }) {
+  const isPresent = useIsPresent();
+  const pageRef = useRef(null);
 
   useLayoutEffect(() => {
-    const node = contentRef.current;
-    if (!node) return;
+    if (isPresent && pageRef.current) onPresentNode(pageRef.current);
+  }, [isPresent, onPresentNode]);
+
+  return <motion.div
+    ref={pageRef}
+    className="lyplus-amll-menu-page"
+    data-exiting={!isPresent ? 'true' : undefined}
+    custom={direction}
+    variants={MENU_PAGE_VARIANTS}
+    initial="enter"
+    animate="center"
+    exit="exit"
+    transition={MENU_PAGE_SPRING}
+  >
+    {children}
+  </motion.div>;
+}
+
+function AnimatedMenuBody({ pageKey, direction, maxHeight, children }) {
+  const initialPageRef = useRef(pageKey);
+  const [activeNode, setActiveNode] = useState(null);
+  const [height, setHeight] = useState(null);
+  const [readyToAnimate, setReadyToAnimate] = useState(false);
+
+  const handlePresentNode = useCallback(node => {
+    setActiveNode(node);
+  }, []);
+
+  useLayoutEffect(() => {
+    if (!activeNode) return;
     const update = () => {
-      const next = Math.min(Math.ceil(node.scrollHeight), maxHeight);
-      if (next > 0) {
-        if (measuredOnceRef.current) setAnimatable(true);
-        else measuredOnceRef.current = true;
-        setHeight(next);
-      }
+      const next = Math.min(Math.ceil(activeNode.scrollHeight), maxHeight);
+      if (next > 0) setHeight(next);
     };
     update();
     const observer = new ResizeObserver(update);
-    observer.observe(node);
+    observer.observe(activeNode);
     return () => observer.disconnect();
-  }, [pageKey, maxHeight]);
+  }, [activeNode, maxHeight]);
+
+  useEffect(() => {
+    if (readyToAnimate || height === null) return;
+    const id = requestAnimationFrame(() => setReadyToAnimate(true));
+    return () => cancelAnimationFrame(id);
+  }, [readyToAnimate, height]);
+
+  const animateHeight = readyToAnimate || pageKey !== initialPageRef.current;
 
   return <motion.div
     className="lyplus-amll-menu-viewport"
     style={{ maxHeight, '--lyplus-menu-max-height': `${maxHeight}px` }}
     initial={false}
     animate={height !== null ? { height } : undefined}
-    transition={animatable ? MENU_HEIGHT_SPRING : { duration: 0 }}
+    transition={animateHeight ? MENU_HEIGHT_SPRING : { duration: 0 }}
   >
-    <AnimatePresence mode="popLayout" initial={false} custom={direction}>
-      <motion.div
-        key={pageKey}
-        ref={contentRef}
-        className="lyplus-amll-menu-page"
-        custom={direction}
-        variants={MENU_PAGE_VARIANTS}
-        initial="enter"
-        animate="center"
-        exit="exit"
-        transition={MENU_PAGE_SPRING}
-      >
+    <AnimatePresence initial={false} custom={direction}>
+      <AnimatedMenuPage key={pageKey} direction={direction} onPresentNode={handlePresentNode}>
         {children}
-      </motion.div>
+      </AnimatedMenuPage>
     </AnimatePresence>
   </motion.div>;
 }
@@ -358,22 +378,44 @@ const MENU_ICONS = {
     <path d="M10 3.5 5.5 8 10 12.5" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
   </svg>,
   reload: <svg viewBox="0 0 20 20" fill="none" aria-hidden="true">
-    <path d="M15.5 10a5.5 5.5 0 1 1-1.42-3.7M15.5 4.5v2.75h-2.75" stroke="currentColor" strokeWidth="1.45" strokeLinecap="round" strokeLinejoin="round" />
+    <path d="M16 10a6 6 0 1 1-1.55-4.05M16 4v3.2h-3.2" stroke="currentColor" strokeWidth="1.65" strokeLinecap="round" strokeLinejoin="round" />
   </svg>,
   importFile: <svg viewBox="0 0 20 20" fill="none" aria-hidden="true">
-    <path d="M10 12.25V4.5m0 0-3 3m3-3 3 3M4.5 13v1.5a1.5 1.5 0 0 0 1.5 1.5h8a1.5 1.5 0 0 0 1.5-1.5V13" stroke="currentColor" strokeWidth="1.45" strokeLinecap="round" strokeLinejoin="round" />
+    <path d="M10 12.75V3.75m0 0-3.25 3.25M10 3.75l3.25 3.25M3.75 13v1.75a1.5 1.5 0 0 0 1.5 1.5h9.5a1.5 1.5 0 0 0 1.5-1.5V13" stroke="currentColor" strokeWidth="1.65" strokeLinecap="round" strokeLinejoin="round" />
   </svg>,
   exportFile: <svg viewBox="0 0 20 20" fill="none" aria-hidden="true">
-    <path d="M10 4.5v7.75m0 0-3-3m3 3 3-3M4.5 13v1.5a1.5 1.5 0 0 0 1.5 1.5h8a1.5 1.5 0 0 0 1.5-1.5V13" stroke="currentColor" strokeWidth="1.45" strokeLinecap="round" strokeLinejoin="round" />
+    <path d="M10 3.75v9m0 0-3.25-3.25M10 12.75l3.25-3.25M3.75 13v1.75a1.5 1.5 0 0 0 1.5 1.5h9.5a1.5 1.5 0 0 0 1.5-1.5V13" stroke="currentColor" strokeWidth="1.65" strokeLinecap="round" strokeLinejoin="round" />
   </svg>,
   nativePlayer: <svg viewBox="0 0 20 20" fill="none" aria-hidden="true">
-    <path d="M11 4.5h4.5V9m0-4.5-6 6M15 12v2a1.5 1.5 0 0 1-1.5 1.5h-7.5A1.5 1.5 0 0 1 4.5 14V6.5A1.5 1.5 0 0 1 6 5h2" stroke="currentColor" strokeWidth="1.45" strokeLinecap="round" strokeLinejoin="round" />
+    <path d="M11.25 3.75h5v5m0-5-6.5 6.5M15.75 12v2.75a1.5 1.5 0 0 1-1.5 1.5h-9a1.5 1.5 0 0 1-1.5-1.5v-9a1.5 1.5 0 0 1 1.5-1.5H8" stroke="currentColor" strokeWidth="1.65" strokeLinecap="round" strokeLinejoin="round" />
   </svg>,
   minus: <svg viewBox="0 0 16 16" fill="none" aria-hidden="true">
-    <path d="M3.5 8h9" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
+    <path d="M3.5 8h9" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" />
   </svg>,
   plus: <svg viewBox="0 0 16 16" fill="none" aria-hidden="true">
-    <path d="M8 3.5v9M3.5 8h9" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
+    <path d="M8 3.5v9M3.5 8h9" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" />
+  </svg>,
+  addToLibrary: <svg viewBox="0 0 20 20" fill="none" aria-hidden="true">
+    <path d="M10 3v14M3 10h14" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" />
+  </svg>,
+  addToPlaylist: <svg viewBox="0 0 20 20" fill="none" aria-hidden="true">
+    <path d="M2.75 6h6.75M2.75 10.25h14.5M2.75 14.5h14.5M14.75 3.25v5.25M12.15 5.85h5.2" stroke="currentColor" strokeWidth="1.65" strokeLinecap="round" />
+  </svg>,
+  createStation: <svg viewBox="0 0 20 20" fill="none" aria-hidden="true">
+    <circle cx="5.25" cy="10" r="1.8" fill="currentColor" />
+    <path d="M9.1 7a4.3 4.3 0 0 1 0 6M12.1 4.8a7.4 7.4 0 0 1 0 10.4M15.1 2.9a10.2 10.2 0 0 1 0 14.2" stroke="currentColor" strokeWidth="1.65" strokeLinecap="round" />
+  </svg>,
+  suggestLess: <svg viewBox="0 0 20 20" fill="none" aria-hidden="true">
+    <path d="M14.25 3.5h2a1.35 1.35 0 0 1 1.35 1.35v5.7a1.35 1.35 0 0 1-1.35 1.35h-2m0-8.4v8.4m0-8.4H6.85a1.85 1.85 0 0 0-1.8 1.4l-1.2 4.85A1.6 1.6 0 0 0 5.4 11.7h3.6l-.55 3.1a1.3 1.3 0 0 0 2.42.92l3.38-4.1" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" />
+  </svg>,
+  suggestLessFilled: <svg viewBox="0 0 20 20" fill="currentColor" aria-hidden="true">
+    <path d="M15 3h1.25a1.85 1.85 0 0 1 1.85 1.85v5.7a1.85 1.85 0 0 1-1.85 1.85H15a.8.8 0 0 1-.8-.8V3.8a.8.8 0 0 1 .8-.8Zm-2.25.5a.8.8 0 0 1 .8.8v7.15a.8.8 0 0 1-.18.51l-3.2 3.9a1.85 1.85 0 0 1-3.28-1.45l.42-2.25H5.4a2.15 2.15 0 0 1-2.09-2.64l1.2-4.85A2.4 2.4 0 0 1 6.85 3.5h5.9Z" />
+  </svg>,
+  share: <svg viewBox="0 0 20 20" fill="none" aria-hidden="true">
+    <path d="M10 12.75V2.75m0 0-3.5 3.5M10 2.75l3.5 3.5M4.25 9.5v5.75a1.6 1.6 0 0 0 1.6 1.6h8.3a1.6 1.6 0 0 0 1.6-1.6V9.5" stroke="currentColor" strokeWidth="1.65" strokeLinecap="round" strokeLinejoin="round" />
+  </svg>,
+  copyLink: <svg viewBox="0 0 20 20" fill="none" aria-hidden="true">
+    <path d="m7.9 12.1 4.2-4.2M6.75 8.5 4.7 10.55a3.15 3.15 0 0 0 4.45 4.45l2.05-2.05m1.85-1.45 2.25-2.25a3.15 3.15 0 1 0-4.45-4.45L8.6 7.05" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" />
   </svg>,
 };
 
@@ -486,6 +528,10 @@ export function createPlayer(host, options = {}) {
     translating: false, connected: false, queueOpen: false, queueLoading: false, queueError: false,
     queue: { position: 0, items: [], canSelect: false }, queueMotion: null, queuePlayingIndex: null, displayFeedback: {},
     isFavorited: null, canFavorite: false, favoriteBusy: false,
+    isSuggestedLess: null, canSuggestLess: false, suggestLessBusy: false,
+    inLibrary: null, canLibrary: false, libraryBusy: false,
+    stationBusy: false, songUrl: '',
+    playlists: [], playlistsLoading: false, playlistsError: '', playlistBusy: false, newPlaylistName: '',
     presentation: 'compact', targetExpanded: false, fullMounted: false,
   });
   let root = null;
@@ -514,6 +560,8 @@ export function createPlayer(host, options = {}) {
   let lastQueueRevision;
   let panelTrigger = null;
   let favoriteRequest = 0;
+  let playlistsRequest = 0;
+  let stationRequest = 0;
   const coverRef = { current: null };
   const coverVideoControllerRef = { current: null };
   const playerRootRef = { current: null };
@@ -868,10 +916,30 @@ export function createPlayer(host, options = {}) {
       toast(error?.message || label('playerPlaybackCommandFailed', 'Playback command failed'));
     }
   };
+  function applyAccountSnapshot(state, currentId) {
+    if (!state || state.favoriteSongId !== currentId) return;
+    patchView({
+      isFavorited: typeof state.isFavorited === 'boolean' ? state.isFavorited : null,
+      canFavorite: typeof state.isFavorited === 'boolean' && state.canFavorite === true,
+      isSuggestedLess: typeof state.isSuggestedLess === 'boolean' ? state.isSuggestedLess : null,
+      canSuggestLess: typeof state.isSuggestedLess === 'boolean' && state.canSuggestLess === true,
+      inLibrary: typeof state.inLibrary === 'boolean' ? state.inLibrary : null,
+      canLibrary: typeof state.inLibrary === 'boolean' && state.canLibrary === true,
+    });
+  }
+  async function ensureAccountState(current, request) {
+    const state = await options.sendCommand('favoriteState', { songId: current });
+    if (destroyed || request !== favoriteRequest || String(song.appleId) !== current) return null;
+    if (state?.favoriteSongId !== current || typeof state.isFavorited !== 'boolean' || !state.canFavorite) {
+      throw Object.assign(new Error('Account status is unavailable'), { code: 'playerFavoriteLoadFailed' });
+    }
+    applyAccountSnapshot(state, current);
+    return state;
+  }
   async function toggleFavorite() {
     const current = String(song.appleId || '');
     const view = store.get(viewAtom);
-    if (view.favoriteBusy) return;
+    if (view.favoriteBusy || view.suggestLessBusy || view.libraryBusy) return;
     if (!current || !options.sendCommand) { toast(label('playerFavoriteUnavailable', 'Favorites are unavailable for this song')); return; }
     const request = ++favoriteRequest;
     patchView({ favoriteBusy: true });
@@ -879,19 +947,15 @@ export function createPlayer(host, options = {}) {
       let isFavorited = view.isFavorited;
       if (!view.canFavorite || typeof isFavorited !== 'boolean') {
         toast(label('playerFavoriteReading', 'Reading favorite status…'));
-        const state = await options.sendCommand('favoriteState', { songId: current });
-        if (destroyed || request !== favoriteRequest || String(song.appleId) !== current) return;
-        if (state?.favoriteSongId !== current || typeof state.isFavorited !== 'boolean' || !state.canFavorite) {
-          throw Object.assign(new Error('Favorite status is unavailable'), { code: 'playerFavoriteLoadFailed' });
-        }
+        const state = await ensureAccountState(current, request);
+        if (!state) return;
         isFavorited = state.isFavorited;
-        patchView({ isFavorited, canFavorite: true });
       }
       const favorited = !isFavorited;
       const result = await options.sendCommand('favorite', { songId: current, favorited });
       if (destroyed || request !== favoriteRequest || String(song.appleId) !== current) return;
       if (result?.favoriteSongId !== current || result.isFavorited !== favorited) throw new Error('Invalid Apple Music favorite response');
-      patchView({ isFavorited: result.isFavorited, canFavorite: !!result.canFavorite });
+      applyAccountSnapshot(result, current);
       toast(label(favorited ? 'playerFavoriteAdded' : 'playerFavoriteRemoved', favorited ? 'Added to Favorite Songs' : 'Removed from Favorite Songs'));
     } catch (error) {
       if (destroyed || request !== favoriteRequest || String(song.appleId) !== current) return;
@@ -900,6 +964,204 @@ export function createPlayer(host, options = {}) {
     } finally {
       if (!destroyed && request === favoriteRequest) patchView({ favoriteBusy: false });
     }
+  }
+  async function toggleSuggestLess() {
+    const current = String(song.appleId || '');
+    const view = store.get(viewAtom);
+    if (view.favoriteBusy || view.suggestLessBusy || view.libraryBusy) return;
+    if (!current || !/^\d+$/.test(current) || !options.sendCommand) {
+      toast(label('playerSuggestLessUnavailable', 'Suggest Less is unavailable for this song'));
+      return;
+    }
+    const request = ++favoriteRequest;
+    patchView({ suggestLessBusy: true });
+    try {
+      let isSuggestedLess = view.isSuggestedLess;
+      if (!view.canSuggestLess || typeof isSuggestedLess !== 'boolean') {
+        const state = await ensureAccountState(current, request);
+        if (!state) return;
+        isSuggestedLess = state.isSuggestedLess === true;
+      }
+      const next = !isSuggestedLess;
+      const result = await options.sendCommand('suggestLess', { songId: current, suggestLess: next });
+      if (destroyed || request !== favoriteRequest || String(song.appleId) !== current) return;
+      applyAccountSnapshot(result, current);
+      closePopovers(false);
+      toast(label(next ? 'playerSuggestLessAdded' : 'playerSuggestLessRemoved', next ? 'We’ll suggest less like this' : 'Removed Suggest Less'));
+    } catch (error) {
+      if (destroyed || request !== favoriteRequest || String(song.appleId) !== current) return;
+      const key = ['playerSuggestLessUnavailable', 'playerFavoriteSongChanged', 'playerSuggestLessFailed', 'playerFavoriteSignIn', 'playerFavoriteLoadFailed'].includes(error?.code) ? error.code : 'playerSuggestLessFailed';
+      toast(label(key, 'Unable to update recommendation. Try again.'));
+    } finally {
+      if (!destroyed && request === favoriteRequest) patchView({ suggestLessBusy: false });
+    }
+  }
+  async function toggleLibrary(add) {
+    const current = String(song.appleId || '');
+    const view = store.get(viewAtom);
+    if (view.favoriteBusy || view.suggestLessBusy || view.libraryBusy) return;
+    if (!current || !/^\d+$/.test(current) || !options.sendCommand) {
+      toast(label('playerLibraryUnavailable', 'Library actions are unavailable for this song'));
+      return;
+    }
+    const request = ++favoriteRequest;
+    patchView({ libraryBusy: true });
+    try {
+      let target = add;
+      if (typeof target !== 'boolean') {
+        let inLibrary = view.inLibrary;
+        if (!view.canLibrary || typeof inLibrary !== 'boolean') {
+          const state = await ensureAccountState(current, request);
+          if (!state) return;
+          inLibrary = state.inLibrary === true;
+        }
+        target = !inLibrary;
+      }
+      const result = await options.sendCommand('library', { songId: current, inLibrary: target });
+      if (destroyed || request !== favoriteRequest || String(song.appleId) !== current) return;
+      applyAccountSnapshot(result, current);
+      closePopovers(false);
+      toast(label(target ? 'playerLibraryAdded' : 'playerLibraryRemoved', target ? 'Added to Library' : 'Removed from Library'));
+    } catch (error) {
+      if (destroyed || request !== favoriteRequest || String(song.appleId) !== current) return;
+      const key = ['playerLibraryUnavailable', 'playerFavoriteSongChanged', 'playerLibraryFailed', 'playerFavoriteSignIn', 'playerFavoriteLoadFailed'].includes(error?.code) ? error.code : 'playerLibraryFailed';
+      toast(label(key, 'Unable to update your library. Try again.'));
+    } finally {
+      if (!destroyed && request === favoriteRequest) patchView({ libraryBusy: false });
+    }
+  }
+  async function createStationForSong() {
+    const current = String(song.appleId || '');
+    const view = store.get(viewAtom);
+    if (view.stationBusy) return;
+    if (!current || !/^\d+$/.test(current) || !options.sendCommand) {
+      toast(label('playerStationUnavailable', 'Create Station is unavailable for this song'));
+      return;
+    }
+    const request = ++stationRequest;
+    patchView({ stationBusy: true });
+    try {
+      await options.sendCommand('createStation', { songId: current });
+      if (destroyed || request !== stationRequest) return;
+      closePopovers(false);
+      toast(label('playerStationCreated', 'Station started'));
+    } catch (error) {
+      if (destroyed || request !== stationRequest) return;
+      const key = ['playerStationUnavailable', 'playerFavoriteSongChanged', 'playerStationFailed'].includes(error?.code) ? error.code : 'playerStationFailed';
+      toast(label(key, 'Unable to create station. Try again.'));
+    } finally {
+      if (!destroyed && request === stationRequest) patchView({ stationBusy: false });
+    }
+  }
+  async function refreshPlaylists() {
+    if (!options.sendCommand) return;
+    const request = ++playlistsRequest;
+    patchView({ playlistsLoading: true, playlistsError: '' });
+    try {
+      const result = await options.sendCommand('libraryPlaylists');
+      if (destroyed || request !== playlistsRequest) return;
+      patchView({ playlists: Array.isArray(result?.items) ? result.items : [], playlistsLoading: false, playlistsError: '' });
+    } catch (error) {
+      if (destroyed || request !== playlistsRequest) return;
+      const key = error?.code === 'playerFavoriteSignIn' ? 'playerFavoriteSignIn' : 'playerPlaylistsLoadFailed';
+      patchView({ playlistsLoading: false, playlistsError: key });
+    }
+  }
+  function openPlaylistsMenu() {
+    navigateMenu('playlist', 1);
+    refreshPlaylists();
+  }
+  async function addCurrentSongToPlaylist(playlist) {
+    const current = String(song.appleId || '');
+    const view = store.get(viewAtom);
+    if (view.playlistBusy || !playlist?.id) return;
+    if (!current || !/^\d+$/.test(current) || !options.sendCommand) {
+      toast(label('playerPlaylistAddFailed', 'Unable to add to playlist. Try again.'));
+      return;
+    }
+    patchView({ playlistBusy: true });
+    try {
+      await options.sendCommand('addToPlaylist', { songId: current, playlistId: playlist.id });
+      if (destroyed) return;
+      closePopovers(false);
+      toast(playlist.name
+        ? `${label('playerPlaylistAdded', 'Added to playlist')}: ${playlist.name}`
+        : label('playerPlaylistAdded', 'Added to playlist'));
+    } catch (error) {
+      if (destroyed) return;
+      const key = ['playerFavoriteSignIn', 'playerPlaylistAddFailed'].includes(error?.code) ? error.code : 'playerPlaylistAddFailed';
+      toast(label(key, 'Unable to add to playlist. Try again.'));
+    } finally {
+      if (!destroyed) patchView({ playlistBusy: false });
+    }
+  }
+  async function createPlaylistAndAdd(event) {
+    event?.preventDefault();
+    const current = String(song.appleId || '');
+    const view = store.get(viewAtom);
+    const name = String(view.newPlaylistName || '').trim();
+    if (view.playlistBusy || !name) return;
+    if (!current || !/^\d+$/.test(current) || !options.sendCommand) {
+      toast(label('playerPlaylistCreateFailed', 'Unable to create playlist. Try again.'));
+      return;
+    }
+    patchView({ playlistBusy: true });
+    try {
+      const created = await options.sendCommand('createPlaylist', { songId: current, name });
+      if (destroyed) return;
+      patchView({ newPlaylistName: '' });
+      closePopovers(false);
+      const createdName = created?.name || name;
+      toast(`${label('playerPlaylistCreated', 'Created playlist and added song')}: ${createdName}`);
+    } catch (error) {
+      if (destroyed) return;
+      const key = ['playerFavoriteSignIn', 'playerPlaylistCreateFailed'].includes(error?.code) ? error.code : 'playerPlaylistCreateFailed';
+      toast(label(key, 'Unable to create playlist. Try again.'));
+    } finally {
+      if (!destroyed) patchView({ playlistBusy: false });
+    }
+  }
+  async function copySongLink() {
+    const url = String(song.url || '');
+    if (!url) { toast(label('playerCopyLinkFailed', 'Unable to copy link')); return; }
+    let copied = false;
+    try {
+      if (navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(url);
+        copied = true;
+      }
+    } catch (_) { /* Fall back to execCommand when Permissions Policy blocks async clipboard. */ }
+    if (!copied) {
+      const area = document.createElement('textarea');
+      area.value = url;
+      area.setAttribute('readonly', '');
+      area.style.cssText = 'position:fixed;top:-9999px;left:-9999px;opacity:0;';
+      document.body.appendChild(area);
+      area.focus();
+      area.select();
+      try { copied = document.execCommand('copy'); } catch (_) { copied = false; }
+      finally { area.remove(); }
+    }
+    if (copied) {
+      closePopovers(false);
+      toast(label('playerLinkCopied', 'Link copied'));
+    } else {
+      toast(label('playerCopyLinkFailed', 'Unable to copy link'));
+    }
+  }
+  function shareSong() {
+    const url = String(song.url || '');
+    if (!url || typeof navigator?.share !== 'function') {
+      toast(label('playerShareFailed', 'Unable to open share sheet'));
+      return;
+    }
+    Promise.resolve(navigator.share({ url })).then(() => {
+      if (!destroyed) closePopovers(false);
+    }).catch(error => {
+      if (destroyed) return;
+      closePopovers(false);
+      if (error?.name !== 'AbortError') toast(label('playerShareFailed', 'Unable to open share sheet'));
+    });
   }
   const diagnostics = createPerformanceDiagnostics({ onComplete(report) {
     diagnosticReport = report;
@@ -1155,11 +1417,21 @@ export function createPlayer(host, options = {}) {
     if (songChanged) {
       coverVideoControllerRef.current?.disable();
       favoriteRequest++;
+      stationRequest++;
       diagnostics.finish('song-changed');
       lastArgs = undefined;
       offset = 0;
       store.set(data.musicLyricLinesAtom, []);
-      patchView({ status: 'loading', providers: [], providerPreference: 'auto', offset: 0, translating: false, plain: null, source: '', displayFeedback: {}, isFavorited: null, canFavorite: false, favoriteBusy: false });
+      const currentView = store.get(viewAtom);
+      const resetTrackSubpage = ['confirmDeleteLibrary', 'playlist', 'newPlaylist'].includes(currentView.menuPage)
+        ? { menuPage: 'main', menuDirection: -1 } : {};
+      patchView({
+        status: 'loading', providers: [], providerPreference: 'auto', offset: 0, translating: false, plain: null, source: '', displayFeedback: {},
+        isFavorited: null, canFavorite: false, favoriteBusy: false,
+        isSuggestedLess: null, canSuggestLess: false, suggestLessBusy: false,
+        inLibrary: null, canLibrary: false, libraryBusy: false, stationBusy: false,
+        ...resetTrackSubpage,
+      });
       resetTimeBaseline();
       updateTick(0);
     }
@@ -1174,7 +1446,7 @@ export function createPlayer(host, options = {}) {
     }
     song = info;
     if (!songChanged && lastArgs) lastArgs[1] = { ...lastArgs[1], ...info };
-    patchView({ coverSongId: String(info.appleId || '') });
+    patchView({ coverSongId: String(info.appleId || ''), songUrl: String(info.url || '') });
     store.set(data.musicIdAtom, String(key));
     store.set(data.musicNameAtom, info.title || 'Apple Music');
     store.set(data.musicArtistsAtom, info.artist ? [{ name: info.artist, id: 'applemusic' }] : []);
@@ -1423,6 +1695,14 @@ export function createPlayer(host, options = {}) {
     const favoriteLabel = view.favoriteBusy ? label('playerFavoriteUpdating', 'Updating favorite…')
       : !favoriteAvailable ? `${label('playerFavorite', 'Favorite')} · ${label('playerQueueRetry', 'Retry')}`
       : view.isFavorited ? label('playerUnfavorite', 'Remove from favorites') : label('playerFavorite', 'Favorite');
+    const hasCatalogId = /^\d+$/.test(String(view.coverSongId || song?.appleId || ''));
+    const accountBusy = !!(view.favoriteBusy || view.suggestLessBusy || view.libraryBusy);
+    const shareUrl = String(view.songUrl || song?.url || '');
+    const canWebShare = (() => {
+      if (!shareUrl || typeof navigator?.share !== 'function') return false;
+      if (typeof navigator.canShare !== 'function') return true;
+      try { return navigator.canShare({ url: shareUrl }); } catch { return false; }
+    })();
     const fullscreenIcon = exit => <svg viewBox="0 0 64 64" fill="none" aria-hidden="true">
       <path d={exit ? 'M24 13v11H13m27-11v11h11M13 40h11v11m16 0V40h11' : 'M24 13H13v11m27-11h11v11M13 40v11h11m16 0h11V40'} stroke="currentColor" strokeWidth="3.5" strokeLinecap="round" strokeLinejoin="round" />
     </svg>;
@@ -1655,6 +1935,40 @@ export function createPlayer(host, options = {}) {
             <AnimatedMenuBody pageKey={view.menuPage} direction={view.menuDirection} maxHeight={menuLayout.maxHeight}>
               {view.menuPage === 'main' && <>
                 <div className="lyplus-amll-menu-group">
+                  {view.inLibrary === true ? <button type="button" role="menuitem" className="lyplus-amll-menu-item lyplus-amll-menu-item-danger" disabled={!hasCatalogId || accountBusy} onClick={() => navigateMenu('confirmDeleteLibrary', 1)}>
+                    <span className="lyplus-amll-menu-label">{view.libraryBusy ? label('playerLibraryUpdating', 'Updating library…') : label('playerDeleteFromLibrary', 'Delete from Library')}</span>
+                    <span className="lyplus-amll-menu-icon"><TrashIcon /></span>
+                  </button> : <button type="button" role="menuitem" className="lyplus-amll-menu-item" disabled={!hasCatalogId || accountBusy} onClick={() => toggleLibrary(true)}>
+                    <span className="lyplus-amll-menu-label">{view.libraryBusy ? label('playerLibraryUpdating', 'Updating library…') : label('playerAddToLibrary', 'Add to Library')}</span>
+                    <span className="lyplus-amll-menu-icon">{MENU_ICONS.addToLibrary}</span>
+                  </button>}
+                  <button type="button" role="menuitem" className="lyplus-amll-menu-item lyplus-amll-menu-nav" disabled={!hasCatalogId || view.playlistBusy} onClick={openPlaylistsMenu}>
+                    <span className="lyplus-amll-menu-label">{label('playerAddToPlaylist', 'Add to Playlist')}</span>
+                    <span className="lyplus-amll-menu-trailing">
+                      <span className="lyplus-amll-menu-icon">{MENU_ICONS.addToPlaylist}</span>
+                      <span className="lyplus-amll-menu-chevron">{MENU_ICONS.chevronRight}</span>
+                    </span>
+                  </button>
+                  <button type="button" role="menuitem" className="lyplus-amll-menu-item" disabled={!hasCatalogId || view.stationBusy} onClick={createStationForSong}>
+                    <span className="lyplus-amll-menu-label">{view.stationBusy ? label('playerCreatingStation', 'Creating station…') : label('playerCreateStation', 'Create Station')}</span>
+                    <span className="lyplus-amll-menu-icon">{MENU_ICONS.createStation}</span>
+                  </button>
+                </div>
+                <div className="lyplus-amll-menu-group">
+                  <button type="button" role="menuitem" className="lyplus-amll-menu-item" disabled={!hasCatalogId || accountBusy} onClick={toggleSuggestLess}>
+                    <span className="lyplus-amll-menu-label">{view.isSuggestedLess ? label('playerUndoSuggestLess', 'Undo Suggest Less') : label('playerSuggestLess', 'Suggest Less')}</span>
+                    <span className="lyplus-amll-menu-icon">{view.isSuggestedLess ? MENU_ICONS.suggestLessFilled : MENU_ICONS.suggestLess}</span>
+                  </button>
+                  {canWebShare && <button type="button" role="menuitem" className="lyplus-amll-menu-item" onClick={shareSong}>
+                    <span className="lyplus-amll-menu-label">{label('playerShare', 'Share')}</span>
+                    <span className="lyplus-amll-menu-icon">{MENU_ICONS.share}</span>
+                  </button>}
+                  <button type="button" role="menuitem" className="lyplus-amll-menu-item" disabled={!shareUrl} onClick={copySongLink}>
+                    <span className="lyplus-amll-menu-label">{label('playerCopyLink', 'Copy Link')}</span>
+                    <span className="lyplus-amll-menu-icon">{MENU_ICONS.copyLink}</span>
+                  </button>
+                </div>
+                <div className="lyplus-amll-menu-group">
                   <button type="button" role="menuitem" className="lyplus-amll-menu-item lyplus-amll-menu-nav" disabled={!!view.localLyricsAction} onClick={() => navigateMenu('source', 1)}>
                     <span className="lyplus-amll-menu-label">{label('playerLyricsSource', 'Lyrics source')}</span>
                     <span className="lyplus-amll-menu-trailing">
@@ -1673,7 +1987,101 @@ export function createPlayer(host, options = {}) {
                     <span className="lyplus-amll-menu-label">{label('playerReloadLyrics', 'Reload lyrics')}</span>
                     <span className="lyplus-amll-menu-icon">{MENU_ICONS.reload}</span>
                   </button>
+                  <button type="button" role="menuitem" className="lyplus-amll-menu-item lyplus-amll-menu-nav" onClick={() => navigateMenu('playerSettings', 1)}>
+                    <span className="lyplus-amll-menu-label">{label('playerMoreSettings', 'Player settings')}</span>
+                    <span className="lyplus-amll-menu-chevron">{MENU_ICONS.chevronRight}</span>
+                  </button>
                 </div>
+              </>}
+              {view.menuPage === 'confirmDeleteLibrary' && <>
+                <button type="button" className="lyplus-amll-menu-back" onClick={() => navigateMenu('main', -1)}>
+                  <span className="lyplus-amll-menu-chevron">{MENU_ICONS.chevronLeft}</span>
+                  <span>{label('playerDeleteFromLibrary', 'Delete from Library')}</span>
+                </button>
+                <div className="lyplus-amll-menu-note">
+                  {label('playerDeleteFromLibraryConfirm', 'Remove this song from your library and playlists?')}
+                </div>
+                <div className="lyplus-amll-menu-group">
+                  <button type="button" role="menuitem" className="lyplus-amll-menu-item lyplus-amll-menu-item-danger" disabled={accountBusy} onClick={() => toggleLibrary(false)}>
+                    <span className="lyplus-amll-menu-label">{view.libraryBusy ? label('playerLibraryUpdating', 'Updating library…') : label('playerDeleteFromLibrary', 'Delete from Library')}</span>
+                    <span className="lyplus-amll-menu-icon"><TrashIcon /></span>
+                  </button>
+                  <button type="button" role="menuitem" className="lyplus-amll-menu-item" disabled={accountBusy} onClick={() => navigateMenu('main', -1)}>
+                    <span className="lyplus-amll-menu-label">{label('playerCancel', 'Cancel')}</span>
+                  </button>
+                </div>
+              </>}
+              {view.menuPage === 'playlist' && <>
+                <button type="button" className="lyplus-amll-menu-back" onClick={() => navigateMenu('main', -1)}>
+                  <span className="lyplus-amll-menu-chevron">{MENU_ICONS.chevronLeft}</span>
+                  <span>{label('playerAddToPlaylist', 'Add to Playlist')}</span>
+                </button>
+                <div className="lyplus-amll-menu-group">
+                  <button type="button" role="menuitem" className="lyplus-amll-menu-item lyplus-amll-menu-nav" disabled={view.playlistBusy} onClick={() => { patchView({ newPlaylistName: '' }); navigateMenu('newPlaylist', 1); }}>
+                    <span className="lyplus-amll-menu-label">{label('playerNewPlaylist', 'New Playlist')}</span>
+                    <span className="lyplus-amll-menu-trailing">
+                      <span className="lyplus-amll-menu-icon">{MENU_ICONS.addToLibrary}</span>
+                      <span className="lyplus-amll-menu-chevron">{MENU_ICONS.chevronRight}</span>
+                    </span>
+                  </button>
+                </div>
+                <div className="lyplus-amll-menu-group">
+                  {view.playlistsLoading && <div className="lyplus-amll-menu-note" role="status">{label('playerPlaylistsLoading', 'Loading playlists…')}</div>}
+                  {!view.playlistsLoading && view.playlistsError && <>
+                    <div className="lyplus-amll-menu-note" role="alert">{label(view.playlistsError, 'Unable to load playlists')}</div>
+                    <button type="button" role="menuitem" className="lyplus-amll-menu-item lyplus-amll-menu-reload" onClick={refreshPlaylists}>
+                      <span className="lyplus-amll-menu-label">{label('playerQueueRetry', 'Retry')}</span>
+                      <span className="lyplus-amll-menu-icon">{MENU_ICONS.reload}</span>
+                    </button>
+                  </>}
+                  {!view.playlistsLoading && !view.playlistsError && view.playlists.length === 0 && (
+                    <div className="lyplus-amll-menu-note">{label('playerPlaylistsEmpty', 'No editable playlists found')}</div>
+                  )}
+                  {!view.playlistsLoading && !view.playlistsError && view.playlists.map(playlist => <button
+                    key={playlist.id}
+                    type="button"
+                    role="menuitem"
+                    className="lyplus-amll-menu-item lyplus-amll-menu-playlist-row"
+                    disabled={view.playlistBusy}
+                    onClick={() => addCurrentSongToPlaylist(playlist)}
+                  >
+                    <span className="lyplus-amll-menu-playlist-cover" aria-hidden="true">
+                      ♫{playlist.artwork && <img src={playlist.artwork} alt="" loading="lazy" onError={event => { event.currentTarget.style.visibility = 'hidden'; }} />}
+                    </span>
+                    <span className="lyplus-amll-menu-label lyplus-amll-menu-ellipsis" title={playlist.name}>{playlist.name}</span>
+                  </button>)}
+                </div>
+              </>}
+              {view.menuPage === 'newPlaylist' && <>
+                <button type="button" className="lyplus-amll-menu-back" onClick={() => navigateMenu('playlist', -1)}>
+                  <span className="lyplus-amll-menu-chevron">{MENU_ICONS.chevronLeft}</span>
+                  <span>{label('playerNewPlaylist', 'New Playlist')}</span>
+                </button>
+                <form className="lyplus-amll-menu-group" onSubmit={createPlaylistAndAdd}>
+                  <div className="lyplus-amll-playlist-form-field">
+                    <input
+                      type="text"
+                      className="lyplus-amll-playlist-input"
+                      maxLength={200}
+                      autoFocus
+                      value={view.newPlaylistName}
+                      placeholder={label('playerNewPlaylistPlaceholder', 'Playlist name')}
+                      aria-label={label('playerNewPlaylistPlaceholder', 'Playlist name')}
+                      disabled={view.playlistBusy}
+                      onChange={event => patchView({ newPlaylistName: event.target.value })}
+                    />
+                  </div>
+                  <button type="submit" role="menuitem" className="lyplus-amll-menu-item" disabled={view.playlistBusy || !String(view.newPlaylistName || '').trim()}>
+                    <span className="lyplus-amll-menu-label">{label('playerCreateAndAdd', 'Create & Add')}</span>
+                    <span className="lyplus-amll-menu-icon">{MENU_ICONS.addToLibrary}</span>
+                  </button>
+                </form>
+              </>}
+              {view.menuPage === 'playerSettings' && <>
+                <button type="button" className="lyplus-amll-menu-back" onClick={() => navigateMenu('main', -1)}>
+                  <span className="lyplus-amll-menu-chevron">{MENU_ICONS.chevronLeft}</span>
+                  <span>{label('playerMoreSettings', 'Player settings')}</span>
+                </button>
                 <div className="lyplus-amll-menu-group">
                   <button type="button" role="menuitemcheckbox" aria-checked={view.animated !== false} className="lyplus-amll-menu-item" onClick={() => changeSettings({ appleMusicAMLLBackground: !(view.animated !== false) })}>
                     <span className="lyplus-amll-menu-label">{label('playerAnimatedBackground', 'Animated background')}</span>
@@ -1763,7 +2171,7 @@ export function createPlayer(host, options = {}) {
                 </div>
               </>}
               {view.menuPage === 'background' && <>
-                <button type="button" className="lyplus-amll-menu-back" onClick={() => navigateMenu('main', -1)}>
+                <button type="button" className="lyplus-amll-menu-back" onClick={() => navigateMenu('playerSettings', -1)}>
                   <span className="lyplus-amll-menu-chevron">{MENU_ICONS.chevronLeft}</span>
                   <span>{label('playerBackgroundRenderer', 'Background style')}</span>
                 </button>
@@ -1788,7 +2196,7 @@ export function createPlayer(host, options = {}) {
                 </div>
               </>}
               {view.menuPage === 'advanced' && <>
-                <button type="button" className="lyplus-amll-menu-back" onClick={() => navigateMenu('main', -1)}>
+                <button type="button" className="lyplus-amll-menu-back" onClick={() => navigateMenu('playerSettings', -1)}>
                   <span className="lyplus-amll-menu-chevron">{MENU_ICONS.chevronLeft}</span>
                   <span>{label('playerAdvanced', 'Advanced')}</span>
                 </button>
@@ -1830,6 +2238,10 @@ export function createPlayer(host, options = {}) {
       patchView({
         isFavorited: sameFavoriteSong && typeof state.isFavorited === 'boolean' ? state.isFavorited : null,
         canFavorite: sameFavoriteSong && typeof state.isFavorited === 'boolean' && state.canFavorite === true,
+        isSuggestedLess: sameFavoriteSong && typeof state.isSuggestedLess === 'boolean' ? state.isSuggestedLess : null,
+        canSuggestLess: sameFavoriteSong && typeof state.isSuggestedLess === 'boolean' && state.canSuggestLess === true,
+        inLibrary: sameFavoriteSong && typeof state.inLibrary === 'boolean' ? state.inLibrary : null,
+        canLibrary: sameFavoriteSong && typeof state.inLibrary === 'boolean' && state.canLibrary === true,
       });
       if (state.queueRevision !== undefined && state.queueRevision !== null && state.queueRevision !== lastQueueRevision) {
         lastQueueRevision = state.queueRevision;

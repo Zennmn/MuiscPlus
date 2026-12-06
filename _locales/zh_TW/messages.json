@@ -1395,5 +1395,116 @@
   },
   "sourceNativeMainPinned": {
     "message": "固定在主要來源組末位"
+  },
+  "playerAddToLibrary": {
+    "message": "加入資料庫"
+  },
+  "playerDeleteFromLibrary": {
+    "message": "從資料庫刪除"
+  },
+  "playerDeleteFromLibraryConfirm": {
+    "message": "要從資料庫與播放列表中移除這首歌嗎？"
+  },
+  "playerLibraryUpdating": {
+    "message": "正在更新資料庫…"
+  },
+  "playerLibraryAdded": {
+    "message": "已加入資料庫"
+  },
+  "playerLibraryRemoved": {
+    "message": "已從資料庫移除"
+  },
+  "playerLibraryUnavailable": {
+    "message": "此歌曲暫不支援資料庫操作"
+  },
+  "playerLibraryFailed": {
+    "message": "無法更新資料庫，請重試。"
+  },
+  "playerCancel": {
+    "message": "取消"
+  },
+  "playerAddToPlaylist": {
+    "message": "加入播放列表"
+  },
+  "playerNewPlaylist": {
+    "message": "新增播放列表"
+  },
+  "playerNewPlaylistPlaceholder": {
+    "message": "播放列表名稱"
+  },
+  "playerCreateAndAdd": {
+    "message": "建立並加入"
+  },
+  "playerPlaylistsLoading": {
+    "message": "正在載入播放列表…"
+  },
+  "playerPlaylistsEmpty": {
+    "message": "沒有可編輯的播放列表"
+  },
+  "playerPlaylistsLoadFailed": {
+    "message": "無法載入播放列表"
+  },
+  "playerPlaylistAdded": {
+    "message": "已加入播放列表"
+  },
+  "playerPlaylistAddFailed": {
+    "message": "加入播放列表失敗，請重試。"
+  },
+  "playerPlaylistCreated": {
+    "message": "已建立播放列表並加入歌曲"
+  },
+  "playerPlaylistCreateFailed": {
+    "message": "建立播放列表失敗，請重試。"
+  },
+  "playerCreateStation": {
+    "message": "建立電台"
+  },
+  "playerCreatingStation": {
+    "message": "正在建立電台…"
+  },
+  "playerStationCreated": {
+    "message": "已建立並開始播放電台"
+  },
+  "playerStationUnavailable": {
+    "message": "此歌曲暫不支援建立電台"
+  },
+  "playerStationFailed": {
+    "message": "建立電台失敗，請重試。"
+  },
+  "playerSuggestLess": {
+    "message": "減少推薦"
+  },
+  "playerUndoSuggestLess": {
+    "message": "撤回減少推薦"
+  },
+  "playerSuggestLessAdded": {
+    "message": "已減少此類推薦"
+  },
+  "playerSuggestLessRemoved": {
+    "message": "已撤回減少推薦"
+  },
+  "playerSuggestLessUnavailable": {
+    "message": "此歌曲暫不支援減少推薦"
+  },
+  "playerSuggestLessFailed": {
+    "message": "無法更新推薦偏好，請重試。"
+  },
+  "playerShare": {
+    "message": "分享"
+  },
+  "playerShareFailed": {
+    "message": "無法開啟系統分享"
+  },
+  "playerCopyLink": {
+    "message": "複製連結"
+  },
+  "playerLinkCopied": {
+    "message": "已複製連結"
+  },
+  "playerCopyLinkFailed": {
+    "message": "複製連結失敗"
+  },
+  "playerMoreSettings": {
+    "message": "播放器設定"
   }
 }

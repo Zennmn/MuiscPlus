@@ -3,7 +3,7 @@
 (function () {
     const visualKeys = ['lightweight', 'appleMusicAMLLBackground', 'appleMusicAMLLBackgroundRenderer', 'appleMusicDisplayMode', 'appleMusicTitleCorrection', 'appleMusicPlayerFont', 'appleMusicPlayerFontFile', 'largerTextMode', 'wordByWord', 'hidePhoneticDup', 'hideOpeningCredits', 'displayMode'];
     const visualSettings = settings => Object.fromEntries(visualKeys.filter(key => settings && key in settings).map(key => [key, settings[key]]));
-    const songView = song => Object.fromEntries(['appleId', 'title', 'artist', 'album', 'duration', 'artwork'].filter(key => song && key in song).map(key => [key, song[key]]));
+    const songView = song => Object.fromEntries(['appleId', 'title', 'artist', 'album', 'duration', 'artwork', 'url'].filter(key => song && key in song).map(key => [key, song[key]]));
     const isRevision = value => Number.isSafeInteger(value) && value >= 0;
     const isBox = value => !!value && ['left', 'top', 'width', 'height'].every(key => Number.isFinite(value[key]))
         && value.width > 0 && value.height > 0;
@@ -27,6 +27,16 @@
         'playerFavorite', 'playerUnfavorite', 'playerFavoriteUpdating', 'playerFavoriteUnavailable',
         'playerFavoriteAdded', 'playerFavoriteRemoved', 'playerFavoriteSongChanged', 'playerFavoriteFailed',
         'playerFavoriteReading', 'playerFavoriteSignIn', 'playerFavoriteLoadFailed',
+        'playerAddToLibrary', 'playerDeleteFromLibrary', 'playerDeleteFromLibraryConfirm', 'playerLibraryUpdating',
+        'playerLibraryAdded', 'playerLibraryRemoved', 'playerLibraryUnavailable', 'playerLibraryFailed', 'playerCancel',
+        'playerAddToPlaylist', 'playerNewPlaylist', 'playerNewPlaylistPlaceholder', 'playerCreateAndAdd',
+        'playerPlaylistsLoading', 'playerPlaylistsEmpty', 'playerPlaylistsLoadFailed',
+        'playerPlaylistAdded', 'playerPlaylistAddFailed', 'playerPlaylistCreated', 'playerPlaylistCreateFailed',
+        'playerCreateStation', 'playerCreatingStation', 'playerStationCreated', 'playerStationUnavailable', 'playerStationFailed',
+        'playerSuggestLess', 'playerUndoSuggestLess', 'playerSuggestLessAdded', 'playerSuggestLessRemoved',
+        'playerSuggestLessUnavailable', 'playerSuggestLessFailed',
+        'playerShare', 'playerShareFailed', 'playerCopyLink', 'playerLinkCopied', 'playerCopyLinkFailed',
+        'playerMoreSettings',
     ];
 
     function createPlayer(frame, options = {}) {
