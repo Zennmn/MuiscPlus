@@ -383,7 +383,7 @@
     "description": "Toggle label"
   },
   "descOverrideAIPrompt": {
-    "message": "Sử dụng các prompt tùy chỉnh để dịch Gemini/OpenRouter. Sử dụng các trình giữ chỗ {targetLang} và {lyrics}.",
+    "message": "Thêm chỉ dẫn riêng cho bản dịch AI. Dùng {targetLang} và {lyrics}.",
     "description": "Description"
   },
   "labelCustomAIPrompt": {
@@ -425,6 +425,24 @@
   "descLargerTextMode": {
     "message": "Chọn phần văn bản nào xuất hiện lớn hơn khi cả lời bài hát và phiên âm đều được hiển thị.",
     "description": "Description"
+  },
+  "labelInlinePronunciationAlignment": {
+    "message": "Căn cách đọc theo từng từ"
+  },
+  "descInlinePronunciationAlignment": {
+    "message": "Chọn cách căn phần hướng dẫn đọc với từng từ trong lời bài hát."
+  },
+  "optionPronunciationCentered": {
+    "message": "Căn giữa"
+  },
+  "optionPronunciationWordStart": {
+    "message": "Căn theo đầu từ"
+  },
+  "settingHideChinesePronunciation": {
+    "message": "Ẩn cách đọc tiếng Trung"
+  },
+  "descHideChinesePronunciation": {
+    "message": "Ẩn hướng dẫn phát âm tiếng Trung và giữ Jyutping tiếng Quảng Đông."
   },
   "settingHideLatinPronunciation": {
     "message": "Ẩn phiên âm tiếng Latin",
@@ -1231,6 +1249,12 @@
   },
   "descCustomLLMKey": {
     "message": "Stored locally and sent only to your configured API address. Leave blank if no key is needed."
+  },
+  "labelCustomLLMHeaders": {
+    "message": "Tiêu đề yêu cầu tùy chỉnh"
+  },
+  "descCustomLLMHeaders": {
+    "message": "Dùng để dịch, chuyển tự và kiểm tra kết nối. Nhập một cặp Tên: giá trị trên mỗi dòng."
   },
   "labelCustomLLMModel": {
     "message": "Model name"

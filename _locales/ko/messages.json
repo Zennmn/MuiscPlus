@@ -383,7 +383,7 @@
     "description": "Toggle label"
   },
   "descOverrideAIPrompt": {
-    "message": "Gemini/OpenRouter 번역에 사용자 정의 프롬프트를 사용합니다. {targetLang} 및 {lyrics} 플레이스홀더를 사용하세요.",
+    "message": "AI 번역에 사용자 지정 지침을 추가합니다. {targetLang} 및 {lyrics}를 사용하세요.",
     "description": "Description"
   },
   "labelCustomAIPrompt": {
@@ -425,6 +425,24 @@
   "descLargerTextMode": {
     "message": "가사와 발음이 모두 표시될 때 어떤 텍스트를 더 크게 표시할지 선택합니다.",
     "description": "Description"
+  },
+  "labelInlinePronunciationAlignment": {
+    "message": "단어별 발음 정렬"
+  },
+  "descInlinePronunciationAlignment": {
+    "message": "가사 단어마다 발음을 어떻게 정렬할지 선택하세요."
+  },
+  "optionPronunciationCentered": {
+    "message": "가운데 정렬"
+  },
+  "optionPronunciationWordStart": {
+    "message": "단어 시작에 맞춤"
+  },
+  "settingHideChinesePronunciation": {
+    "message": "중국어 발음 표기 숨기기"
+  },
+  "descHideChinesePronunciation": {
+    "message": "중국어 발음 표기를 숨기고 광둥어 Jyutping은 유지합니다."
   },
   "settingHideLatinPronunciation": {
     "message": "라틴 문자 발음 가이드 숨기기",
@@ -1231,6 +1249,12 @@
   },
   "descCustomLLMKey": {
     "message": "Stored locally and sent only to your configured API address. Leave blank if no key is needed."
+  },
+  "labelCustomLLMHeaders": {
+    "message": "사용자 지정 요청 헤더"
+  },
+  "descCustomLLMHeaders": {
+    "message": "번역, 음역, 연결 테스트에 사용합니다. 한 줄에 이름: 값 형식으로 입력하세요."
   },
   "labelCustomLLMModel": {
     "message": "Model name"

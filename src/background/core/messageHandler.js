@@ -16,6 +16,7 @@ const LYRICS_CACHE_CHANGED = 'lyplusLyricsCacheChanged';
 const PROVIDER_PREFERENCE_PREFIX = 'lyplusApplePlayerProvider_';
 
 export class MessageHandler {
+  static lyricEnrichmentRequests = new Map();
   static handle(message, sender, sendResponse) {
     if (!message) return false;
 
@@ -24,7 +25,15 @@ export class MessageHandler {
       [MESSAGE_TYPES.FETCH_LYRICS]: () => this.fetchLyrics(message, sendResponse, sender),
       [MESSAGE_TYPES.RESET_CACHE]: () => this.resetCache(message, sendResponse),
       [MESSAGE_TYPES.GET_CACHED_SIZE]: () => this.getCacheSize(sendResponse),
-      [MESSAGE_TYPES.TRANSLATE_LYRICS]: () => this.translateLyrics(message, sendResponse),
+      [MESSAGE_TYPES.TRANSLATE_LYRICS]: () => this.translateLyrics(message, sendResponse, sender),
+      [MESSAGE_TYPES.CANCEL_LYRICS_ENRICHMENT]: async () => {
+        this.cancelLyricEnrichment(sender, message.action, message.requestId);
+        sendResponse({ success: true });
+      },
+      CANCEL_ROMANIZATION: async () => {
+        this.cancelLyricEnrichment(sender, 'romanize');
+        sendResponse({ success: true });
+      },
       [MESSAGE_TYPES.UPLOAD_LOCAL_LYRICS]: () => this.uploadLocalLyrics(message, sendResponse),
       [MESSAGE_TYPES.GET_LOCAL_LYRICS_LIST]: () => this.getLocalLyricsList(sendResponse),
       [MESSAGE_TYPES.DELETE_LOCAL_LYRICS]: () => this.deleteLocalLyrics(message, sendResponse),
@@ -85,18 +94,46 @@ export class MessageHandler {
     }
   }
 
-  static async translateLyrics(message, sendResponse) {
+  static cancelLyricEnrichment(sender, action, requestId) {
+    const request = this.lyricEnrichmentRequests.get(`${sender?.tab?.id}:${action}`);
+    if (request && request.document === (sender.documentId ?? sender.frameId) &&
+        (requestId === undefined || request.requestId === requestId)) {
+      request.controller.abort();
+    }
+  }
+
+  static async translateLyrics(message, sendResponse, sender) {
+    const { action, requestId } = message;
+    if (action !== 'translate' && action !== 'romanize') {
+      sendResponse({ success: false, error: 'Unknown lyric enrichment action.' });
+      return;
+    }
+    const tabId = sender?.tab?.id;
+    const key = Number.isInteger(tabId) ? `${tabId}:${action}` : null;
+    const controller = new AbortController();
+    if (key !== null) {
+      this.lyricEnrichmentRequests.get(key)?.controller.abort();
+      this.lyricEnrichmentRequests.set(key, { controller, document: sender.documentId ?? sender.frameId, requestId });
+    }
     try {
       const translatedLyrics = await TranslationService.getOrFetch(
         message.songInfo,
-        message.action,
+        action,
         message.targetLang,
-        message.forceReload
+        message.forceReload,
+        controller.signal
       );
+      controller.signal.throwIfAborted();
       sendResponse({ success: true, translatedLyrics });
     } catch (error) {
-      console.error('Translation error:', error);
-      sendResponse({ success: false, error: error.message });
+      if (controller.signal.aborted) {
+        sendResponse({ success: false, cancelled: true });
+      } else {
+        console.error('Translation error:', error);
+        sendResponse({ success: false, error: error.message });
+      }
+    } finally {
+      if (this.lyricEnrichmentRequests.get(key)?.controller === controller) this.lyricEnrichmentRequests.delete(key);
     }
   }
 

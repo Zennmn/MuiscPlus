@@ -383,7 +383,7 @@
     "description": "Toggle label"
   },
   "descOverrideAIPrompt": {
-    "message": "Использовать свои промпты для Gemini/OpenRouter. Используйте теги {targetLang} и {lyrics}.",
+    "message": "Добавьте свои инструкции для перевода с ИИ. Используйте {targetLang} и {lyrics}.",
     "description": "Description"
   },
   "labelCustomAIPrompt": {
@@ -425,6 +425,24 @@
   "descLargerTextMode": {
     "message": "Выберите, какая часть текста должна быть крупнее при одновременном отображении.",
     "description": "Description"
+  },
+  "labelInlinePronunciationAlignment": {
+    "message": "Выравнивание произношения по словам"
+  },
+  "descInlinePronunciationAlignment": {
+    "message": "Выберите, как выравнивать произношение относительно каждого слова песни."
+  },
+  "optionPronunciationCentered": {
+    "message": "По центру"
+  },
+  "optionPronunciationWordStart": {
+    "message": "По началу слова"
+  },
+  "settingHideChinesePronunciation": {
+    "message": "Скрыть произношение китайского"
+  },
+  "descHideChinesePronunciation": {
+    "message": "Скрывает подсказки по произношению китайского и сохраняет кантонский ютпхин."
   },
   "settingHideLatinPronunciation": {
     "message": "Скрывать латинскую транскрипцию",
@@ -1231,6 +1249,12 @@
   },
   "descCustomLLMKey": {
     "message": "Stored locally and sent only to your configured API address. Leave blank if no key is needed."
+  },
+  "labelCustomLLMHeaders": {
+    "message": "Пользовательские заголовки запросов"
+  },
+  "descCustomLLMHeaders": {
+    "message": "Для перевода, транслитерации и проверки подключения. Введите по одной паре Имя: значение на строку."
   },
   "labelCustomLLMModel": {
     "message": "Model name"

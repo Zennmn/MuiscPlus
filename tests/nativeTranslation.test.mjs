@@ -60,3 +60,47 @@ test('Apple translation enrichment uses the Apple native target language', () =>
   vm.runInContext(functionSource(manager, 'getLyricsTargetLanguage'), context);
   assert.equal(context.getLyricsTargetLanguage({ appleId: '1437948973' }), 'zh-Hans-CN');
 });
+
+test('changing a translation setting retires only its request and pagehide cancels the remaining work', async () => {
+  const events = new Map();
+  const sent = [];
+  const song = { appleId: 'lyrics-enrichment-test' };
+  const context = vm.createContext({
+    window: { addEventListener: (name, listener) => events.set(name, listener) },
+    currentSettings: { isEnabled: true, translationProvider: 'customllm', romanizationProvider: 'gemini' },
+    currentSongInfo: song,
+    crypto: globalThis.crypto,
+    clearTimeout() {},
+    setTimeout() { return 1; },
+    pBrowser: { runtime: { sendMessage(message) {
+      const request = Promise.withResolvers();
+      sent.push({ message, resolve: request.resolve });
+      if (message.type === 'CANCEL_LYRICS_ENRICHMENT') request.resolve({ success: true });
+      return request.promise;
+    } } },
+  });
+  vm.runInContext(manager, context);
+  vm.runInContext("lastBaseLyrics = { data: [] }; currentFetchMediaId = 'active';", context);
+  context.fetchAdditionalData(song, 'both', 'zh', 'active');
+  const [translation, romanization] = sent.map(entry => entry.message);
+  assert.deepEqual([translation.action, romanization.action], ['translate', 'romanize']);
+  events.get('YOUPLUS_SETTINGS_UPDATED')({ detail: { changedKeys: ['customLLMHeaders'] } });
+  assert.equal(sent.length, 3);
+  assert.equal(sent[2].message.type, 'CANCEL_LYRICS_ENRICHMENT');
+  assert.equal(sent[2].message.action, 'translate');
+  assert.equal(sent[2].message.requestId, translation.requestId);
+  context.fetchAdditionalData(song, 'both', 'zh', 'active');
+  const replacement = sent[3].message;
+  assert.equal(replacement.action, 'translate');
+  assert.notEqual(replacement.requestId, translation.requestId);
+  sent[0].resolve({ success: true, translatedLyrics: { data: [{ translatedText: 'Stale reply' }] } });
+  await Promise.resolve();
+  await Promise.resolve();
+  assert.equal(vm.runInContext('lastTranslationResponse', context), null);
+
+  events.get('pagehide')();
+  assert.deepEqual(sent.slice(4).map(({ message }) => [message.type, message.action, message.requestId]), [
+    ['CANCEL_LYRICS_ENRICHMENT', 'romanize', romanization.requestId],
+    ['CANCEL_LYRICS_ENRICHMENT', 'translate', replacement.requestId],
+  ]);
+});

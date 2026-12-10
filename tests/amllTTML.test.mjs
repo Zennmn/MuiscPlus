@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
+import { hasUsablePronunciation } from '../src/background/gemini/unitRomanization.js';
 import { convertLyrics } from '../ui/applemusic-player/lyricsAdapter.mjs';
 import { TTMLParser, toAmllLyrics } from '../src/vendor/amll-ttml/parser.js';
 
@@ -11,11 +12,14 @@ const { AppleMusicLyricsService } = await import('../src/background/services/app
 const service = new AppleMusicLyricsService();
 const tt = (body, head = '', language = 'en') => `<tt xmlns="http://www.w3.org/ns/ttml" xmlns:ttm="http://www.w3.org/ns/ttml#metadata" xmlns:itunes="http://music.apple.com/lyric-ttml-internal" xml:lang="${language}" itunes:timing="Word"><head><metadata>${head}</metadata></head><body><div>${body}</div></body></tt>`;
 const backing = tt(`<p itunes:key="L1" begin="1s" end="4s" ttm:agent="v2"><span begin="1s" end="2s">Lead</span><span ttm:role="x-translation" xml:lang="zh-Hans">主唱译文</span><span ttm:role="x-roman">lead roman</span><span ttm:role="x-bg"><span begin="2s" end="3s">(Echo)</span><span ttm:role="x-translation" xml:lang="zh-Hans">和声译文</span><span ttm:role="x-roman">echo roman</span></span></p>`, '<ttm:agent xml:id="v2" type="other"/>');
+const backingDuet = backing
+  .replace('</metadata>', '<ttm:agent xml:id="v1" type="person"/></metadata>')
+  .replace('</div>', '<p itunes:key="L2" ttm:agent="v1" begin="4s" end="5s">Reply</p></div>');
 const display = xml => convertLyrics(service.parse(xml, 'amll'), { displayMode: 'both' });
 
 test('main and x-bg retain independent text, translation, romanization, duet side and exact timing', () => {
   for (const provider of ['amll', 'lunabeat', 'amlyrics', 'applemusic']) {
-    const lyrics = service.parse(backing, provider);
+    const lyrics = service.parse(backingDuet, provider);
     const [lead, bg] = convertLyrics(lyrics, { displayMode: 'both' });
     assert.equal(lead.words[0].word, 'Lead');
     assert.equal(lead.translatedLyric, '主唱译文');
@@ -36,6 +40,28 @@ test('main and x-bg retain independent text, translation, romanization, duet sid
     assert.equal(hidden[1].translatedLyric, '');
     assert.equal(hidden[1].romanLyric, '');
   }
+});
+
+test('a lone other agent and its x-bg stay on the default side', () => {
+  assert.deepEqual(display(backing).map(line => line.isDuet), [false, false]);
+});
+
+test('TTML keeps untimed Ruby fragments between authored anchors and retains the base interval', () => {
+  const xml = tt(`<p itunes:key="L1" begin="1s" end="4s">
+    <span tts:ruby="container" begin="1s" end="4s">
+      <span tts:ruby="base">今日</span>
+      <span tts:ruby="textContainer"><span tts:ruby="text" begin="1s" end="1.5s">き</span><span tts:ruby="text">ょ</span><span tts:ruby="text" begin="3s" end="3.5s">う</span></span>
+    </span>
+  </p>`, '', 'ja').replace('<tt ', '<tt xmlns:tts="http://www.w3.org/ns/ttml#styling" ');
+  const [line] = display(xml);
+  assert.deepEqual(line.words.map(({ word, startTime, endTime, ruby }) => ({ word, startTime, endTime, ruby })), [{
+    word: '今日', startTime: 1000, endTime: 4000,
+    ruby: [
+      { word: 'き', startTime: 1000, endTime: 1500 },
+      { word: 'ょ' },
+      { word: 'う', startTime: 3000, endTime: 3500 },
+    ],
+  }]);
 });
 
 test('Apple header translations with nested x-bg map to the matching vocal, including prefixed metadata', () => {
@@ -99,7 +125,7 @@ const functionSource = name => {
 test('enrichment and line-mode conversion preserve x-bg metadata and built-in translations on service failure', async () => {
   let rendered;
   const context = vm.createContext({
-    currentSongInfo: { appleId: 'test' }, currentFetchMediaId: 'song', lastBaseLyrics: service.parse(backing, 'amll'),
+    currentSongInfo: { appleId: 'test' }, currentFetchMediaId: 'song', lastBaseLyrics: service.parse(backingDuet, 'amll'),
     lastTranslationResponse: { success: false }, lastRomanizationResponse: { success: false },
     currentDisplayMode: 'both', currentSettings: { wordByWord: false },
     getAppleMusicLyricsLanguage: () => 'en',
@@ -119,12 +145,17 @@ test('enrichment and line-mode conversion preserve x-bg metadata and built-in tr
 });
 
 test('prebuilt word romanization survives enrichment without adding a duplicate romanization line', async () => {
-  const xml = readFileSync(new URL('../vendor/amll/packages/ttml/tests/fixtures/complex-test-song.ttml', import.meta.url), 'utf8');
+  // Align the first two reading fragments to the first main word. The upstream
+  // fixture places one fragment in the pause, which exercises the line fallback.
+  const xml = readFileSync(new URL('../vendor/amll/packages/ttml/tests/fixtures/complex-test-song.ttml', import.meta.url), 'utf8')
+    .replace('end="00:10.500">Ko', 'end="00:10.200">Ko')
+    .replace('begin="00:10.500" end="00:10.800">re', 'begin="00:10.200" end="00:10.500">re')
+    .replace('begin="00:10.800" end="00:11.000">wa', 'begin="00:10.500" end="00:10.800">wa');
   const lyrics = service.parse(xml, 'amll');
   const translationSource = readFileSync(new URL('../src/background/core/translationService.js', import.meta.url), 'utf8');
   const start = translationSource.indexOf('  static async romanize(');
   const method = translationSource.slice(start, translationSource.indexOf('\n  }', start) + 4);
-  const romanizer = vm.runInNewContext(`(class { ${method} })`, { console: { log() {} } });
+  const romanizer = vm.runInNewContext(`(class { ${method} })`, { console: { log() {} }, hasUsablePronunciation });
   const response = await romanizer.romanize(lyrics, {}, {}, 'zh-CN', 'latin');
   const context = vm.createContext({});
   vm.runInContext(['combineLyricsData', 'convertWordLyricsToLine'].map(functionSource).join('\n'), context);
@@ -138,4 +169,39 @@ test('prebuilt word romanization survives enrichment without adding a duplicate 
   assert.ok(lineMode[0].romanLyric);
   assert.equal(lineMode[3].isBG, true);
   assert.equal(lineMode[3].romanLyric, before[3].romanLyric);
+});
+
+test('TTML readings join timed fragments, pair untimed spans and preserve backing punctuation inside the wrapper', () => {
+  const xml = tt(`<p itunes:key="L1"><span begin="1s" end="2s">今日 </span><span begin="2s" end="3s">は</span>
+    <span ttm:role="x-roman" xml:lang="ja-Latn"><span begin="1s" end="1.5s">kyo</span><span begin="1.5s" end="2s">u </span><span begin="2s" end="3s">wa</span></span>
+    <span ttm:role="x-bg"><span begin="3s" end="4s">(歌 </span><span begin="4s" end="5s">声)</span>
+      <span ttm:role="x-roman">（<span>uta </span><span>(koe)</span>）</span>
+    </span></p>`, '', 'ja');
+  const [lead, bg] = display(xml);
+  assert.deepEqual(lead.words.map(word => word.romanWord), ['kyou ', 'wa']);
+  assert.equal(lead.romanLyric, '');
+  assert.equal(bg.words[0].startTime, 3000);
+  assert.deepEqual(bg.words.map(word => word.romanWord), ['uta ', '(koe)']);
+  assert.equal(bg.romanLyric, '');
+});
+
+test('TTML mismatched breaks, missing words and out-of-order times retain the full line reading', () => {
+  const main = '<span begin="1s" end="2s">今日 </span><span begin="2s" end="3s">は</span>';
+  for (const [reading, expected] of [
+    ['<span>kyou</span><br/><span>wa</span>', 'kyou\nwa'],
+    ['<span begin="1s" end="2s">kyou</span>', 'kyou'],
+    ['<span begin="2s" end="3s">wa </span><span begin="1s" end="2s">kyou</span>', 'wa kyou'],
+    ['<span begin="bad" end="2s">kyou </span><span begin="2s" end="3s">wa</span>', 'kyou wa'],
+  ]) {
+    const [line] = display(tt(`<p itunes:key="L1">${main}<span ttm:role="x-roman">${reading}</span></p>`));
+    assert.equal(line.romanLyric, expected);
+    assert.ok(line.words.every(word => !word.romanWord));
+  }
+});
+
+test('TTML keeps word readings when explicit breaks at span boundaries match', () => {
+  const [line] = display(tt(`<p itunes:key="L1"><span begin="1s" end="2s">今日<br/></span><span begin="2s" end="3s">は</span>
+    <span ttm:role="x-roman"><span>kyou</span><br/><span>wa</span></span></p>`));
+  assert.deepEqual(line.words.map(word => [word.word, word.romanWord]), [['今日\n', 'kyou\n'], ['は', 'wa']]);
+  assert.equal(line.romanLyric, '');
 });

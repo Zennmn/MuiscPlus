@@ -5,6 +5,7 @@
  */
 
 import "#styles/index.css";
+import type { InlinePronunciationAlignment } from "#interfaces";
 import type { BottomLine } from "#lyric/base/bottom-line.ts";
 import { MAX_FRAME_DELTA } from "#lyric/base/consts.ts";
 import { LyricPlayerBase } from "#lyric/base/index.ts";
@@ -63,6 +64,8 @@ export type LyricLineMouseEventListener = (evt: LyricLineMouseEvent) => void;
  */
 export class DomLyricPlayer extends LyricPlayerBase {
 	private abortController = new AbortController();
+	private inlinePronunciationAlignment: InlinePronunciationAlignment = "centered";
+	private lyricPlaybackRate = 1;
 	override currentLyricGroups: LyricLineGroup[] = [];
 
 	override onResize(): void {
@@ -150,6 +153,33 @@ export class DomLyricPlayer extends LyricPlayerBase {
 			group.mainLine.updateMaskImageSync();
 			group.bgLine?.updateMaskImageSync();
 		}
+	}
+
+	setInlinePronunciationAlignment(value: InlinePronunciationAlignment = "centered"): void {
+		if (this.inlinePronunciationAlignment === value) return;
+		this.inlinePronunciationAlignment = value;
+		for (const group of this.currentLyricGroups) {
+			group.mainLine.setInlinePronunciationAlignment(value === "amll");
+			group.bgLine?.setInlinePronunciationAlignment(value === "amll");
+		}
+	}
+
+	getInlinePronunciationAlignment(): InlinePronunciationAlignment {
+		return this.inlinePronunciationAlignment;
+	}
+
+	setLyricPlaybackRate(rate: number): void {
+		if (this.lyricPlaybackRate === rate) return;
+		this.lyricPlaybackRate = rate;
+		for (const index of this.timelineController.getSnapshot().highlightedGroups) {
+			const group = this.currentLyricGroups[index];
+			group?.mainLine.setPlaybackRate(rate);
+			group?.bgLine?.setPlaybackRate(rate);
+		}
+	}
+
+	getLyricPlaybackRate(): number {
+		return this.lyricPlaybackRate;
 	}
 
 	public override setEnableTextAutospace(enable = false): void {

@@ -383,7 +383,7 @@
     "description": "Toggle label"
   },
   "descOverrideAIPrompt": {
-    "message": "Use prompts personalizados para la traducción de Gemini/OpenRouter. Use los marcadores {targetLang} y {lyrics}.",
+    "message": "Añade instrucciones personalizadas para la traducción con IA. Usa los marcadores {targetLang} y {lyrics}.",
     "description": "Description"
   },
   "labelCustomAIPrompt": {
@@ -425,6 +425,24 @@
   "descLargerTextMode": {
     "message": "Elija qué parte del texto aparece más grande cuando se muestran tanto las letras como la romanización.",
     "description": "Description"
+  },
+  "labelInlinePronunciationAlignment": {
+    "message": "Alineación de la pronunciación por palabra"
+  },
+  "descInlinePronunciationAlignment": {
+    "message": "Elige cómo se alinea la pronunciación con cada palabra de la letra."
+  },
+  "optionPronunciationCentered": {
+    "message": "Centrada"
+  },
+  "optionPronunciationWordStart": {
+    "message": "Al inicio de la palabra"
+  },
+  "settingHideChinesePronunciation": {
+    "message": "Ocultar la pronunciación del chino"
+  },
+  "descHideChinesePronunciation": {
+    "message": "Oculta las guías fonéticas del chino y conserva el jyutping cantonés."
   },
   "settingHideLatinPronunciation": {
     "message": "Ocultar romanización latina",
@@ -1231,6 +1249,12 @@
   },
   "descCustomLLMKey": {
     "message": "Stored locally and sent only to your configured API address. Leave blank if no key is needed."
+  },
+  "labelCustomLLMHeaders": {
+    "message": "Encabezados de solicitud personalizados"
+  },
+  "descCustomLLMHeaders": {
+    "message": "Para traducción, transliteración y pruebas de conexión. Escribe un par Nombre: valor por línea."
   },
   "labelCustomLLMModel": {
     "message": "Model name"

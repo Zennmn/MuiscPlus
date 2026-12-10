@@ -47,6 +47,7 @@ export function parseAMLLLyrics(ttml) {
         element: { singer: main.agentId || '' },
         ...(line.translatedLyric ? { translation: { text: line.translatedLyric, lang: translation?.language || '' } } : {}),
         ...(line.romanLyric ? { romanizedText: line.romanLyric } : {}),
+        ...(line.romanizationLanguage ? { romanizationLanguage: line.romanizationLanguage } : {}),
         syllabus: line.words.map(w => ({
           text: w.word, time: w.startTime, duration: w.endTime - w.startTime,
           ...(w.romanWord ? { romanizedText: w.romanWord } : {}),

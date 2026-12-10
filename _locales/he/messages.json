@@ -383,7 +383,7 @@
     "description": "Toggle label"
   },
   "descOverrideAIPrompt": {
-    "message": "השתמש בהנחיות מותאמות אישית לתרגום Gemini/OpenRouter. השתמש ב-{targetLang} ו-{lyrics}.",
+    "message": "הוסיפו הנחיות מותאמות לתרגום באמצעות AI. השתמשו ב-{targetLang} וב-{lyrics}.",
     "description": "Description"
   },
   "labelCustomAIPrompt": {
@@ -425,6 +425,24 @@
   "descLargerTextMode": {
     "message": "בחר איזה חלק מהטקסט צריך להופיע גדול יותר.",
     "description": "Description"
+  },
+  "labelInlinePronunciationAlignment": {
+    "message": "יישור ההגייה ביחס למילה"
+  },
+  "descInlinePronunciationAlignment": {
+    "message": "אפשר לבחור כיצד ליישר את ההגייה ביחס לכל מילה בשיר."
+  },
+  "optionPronunciationCentered": {
+    "message": "ממורכז"
+  },
+  "optionPronunciationWordStart": {
+    "message": "בתחילת המילה"
+  },
+  "settingHideChinesePronunciation": {
+    "message": "הסתרת הגייה בסינית"
+  },
+  "descHideChinesePronunciation": {
+    "message": "מסתיר מדריכי הגייה בסינית ומשאיר את תעתיק ג׳יוטפינג הקנטונזי."
   },
   "settingHideLatinPronunciation": {
     "message": "הסתר הגייה לטינית",
@@ -1231,6 +1249,12 @@
   },
   "descCustomLLMKey": {
     "message": "Stored locally and sent only to your configured API address. Leave blank if no key is needed."
+  },
+  "labelCustomLLMHeaders": {
+    "message": "כותרות בקשה מותאמות אישית"
+  },
+  "descCustomLLMHeaders": {
+    "message": "לתרגום, לתעתיק ולבדיקות חיבור. הזינו זוג שם: ערך אחד בכל שורה."
   },
   "labelCustomLLMModel": {
     "message": "Model name"

@@ -73,6 +73,8 @@ test('separate-document startup coalesces cold ticks, preserves latest media sta
   assert.equal(h.childOptions().settings.appleMusicPlayerFontFile.id, 'font-id');
   h.api.updateSettings({ appleMusicPlayerFont: '' }); await settle();
   assert.equal(h.calls.filter(call => call[0] === 'updateSettings').at(-1)[1].appleMusicPlayerFont, '');
+  h.api.updateSettings({ inlinePronunciationAlignment: 'amll' }); await settle();
+  assert.equal(h.calls.filter(call => call[0] === 'updateSettings').at(-1)[1].inlinePronunciationAlignment, 'amll');
   h.api.dispose(); await settle();
 });
 

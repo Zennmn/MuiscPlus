@@ -37,6 +37,7 @@
   let timelineBaseline = null;
   let timelineBoundary = '';
   let timelineRevision = 0;
+  let timelineSeekRevision = 0;
   let sampleSequence = 0;
   let pendingSeeks = 0;
   const emit = (type, payload) => window.postMessage({ type, ...payload }, window.location.origin);
@@ -437,8 +438,9 @@
     };
   }
 
-  function resetTimeline() {
+  function resetTimeline(explicitSeek = false) {
     timelineRevision++;
+    if (explicitSeek) timelineSeekRevision = timelineRevision;
     timelineBaseline = null;
   }
 
@@ -454,7 +456,7 @@
       const listener = () => {
         if (['waiting', 'emptied', 'error'].includes(name) || (name === 'stalled' && element.readyState < 3)) timelineBuffering = true;
         else if (['playing', 'canplay', 'seeked', 'loadedmetadata'].includes(name)) timelineBuffering = false;
-        resetTimeline();
+        resetTimeline(name === 'seeking' || name === 'seeked');
         if (read('nowPlayingItem', null)?.attributes) syncSong();
         publishState(true);
       };
@@ -495,7 +497,8 @@
     const delta = previous ? currentTime - previous.currentTime : 0;
     const expected = elapsed * playbackRate / 1000;
     const canAdvance = !!element && isPlaying && !element.paused && !element.ended && !isSeeking && !isBuffering && !document.hidden && rate > 0;
-    const discontinuity = !!previous && (elapsed < 0 || elapsed > 250 || delta < -0.001 || delta - expected > 0.15);
+    // Ordinary backward reports need confirmation in the lyric clock, even within one revision.
+    const discontinuity = !!previous && (elapsed < 0 || elapsed > 250);
     if (discontinuity) resetTimeline();
     // An unpaused element is not sufficient evidence: confirm its clock actually moved.
     // Briefly retain that evidence through repeated browser-rounded currentTime reads.
@@ -505,7 +508,7 @@
       : canAdvance && !discontinuity ? previous?.lastAdvanceAt || 0 : 0;
     const isAdvancing = canAdvance && lastAdvanceAt > 0 && sampledAt - lastAdvanceAt <= 50;
     timelineBaseline = { currentTime, sampledAt, lastAdvanceAt };
-    return { songId, currentTime, sampledAt, sampleSequence: ++sampleSequence, timelineRevision,
+    return { songId, currentTime, sampledAt, sampleSequence: ++sampleSequence, timelineRevision, timelineSeekRevision,
       isPlaying, isAdvancing, playbackRate, isSeeking, isBuffering, timeSource };
   }
 
@@ -1171,10 +1174,10 @@
       if (command === 'seek') {
         if (typeof value !== 'number' || !Number.isFinite(value) || value < 0) throw new Error('Invalid playback position');
         pendingSeeks++;
-        resetTimeline();
+        resetTimeline(true);
         publishState(true);
         try { await target[name](Math.min(value, getState().duration || value)); }
-        finally { pendingSeeks--; resetTimeline(); syncSong(); publishState(true); }
+        finally { pendingSeeks--; resetTimeline(true); syncSong(); publishState(true); }
       } else { await target[name](); }
     } else if (command === 'volume') {
       if (typeof value !== 'number' || !Number.isFinite(value)) throw new Error('Invalid volume');

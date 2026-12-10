@@ -16,6 +16,7 @@ test('converts seconds on lines and milliseconds on words, with a separate backi
   assert.equal(lines[0].translatedLyric, 'Hello world');
   assert.equal(lines[0].words[0].romanWord, 'ni ');
   assert.equal(lines[1].isBG, true);
+  assert.equal(lines[1].hasWordTiming, true, 'a single timed backing word still needs a sweep');
   assert.equal(lines[1].words[0].word, '世界');
   assert.equal(JSON.stringify(lyric), original);
 });
@@ -38,6 +39,23 @@ test('keeps unsynced text out of the timed renderer', () => {
   assert.deepEqual(convertLyrics(lyrics), []);
   assert.equal(getPlainLyrics(lyrics, { displayMode: 'translate' })[0].translation, '翻译');
   assert.equal(getPlainLyrics({ type: 'None', data: [{ text: 'Plain line', translation: { text: '原生翻译' } }] }, { displayMode: 'translate' })[0].translation, '原生翻译');
+});
+
+test('non-TTML fixes two singers on their first and second sides and ignores chorus and blank IDs', () => {
+  const data = [
+    ['lead', 'person', 'أهلاً'],
+    ['choir', 'group', 'Together'],
+    [' ', 'other', 'Spoken'],
+    ['guest', 'person', 'שלום again'],
+    ['lead', 'person', 'Hello'],
+    ['guest', 'person', 'أهلاً'],
+  ].map(([singer, singerType, text], index) => ({
+    text, startTime: index, endTime: index + 1, element: { singer, singerType },
+  }));
+  const convert = lines => convertLyrics({ type: 'Line', data: lines }).map(line => line.isDuet);
+  assert.deepEqual(convert(data), [false, false, false, true, false, true]);
+  assert.deepEqual(convert(data.slice(0, 3)), [false, false, false]);
+  assert.deepEqual(convert(data.filter(line => line.element.singerType === 'group')), [false]);
 });
 
 test('timing correction round trips between media time and lyric seek time', () => {

@@ -383,7 +383,7 @@
     "description": "Toggle label"
   },
   "descOverrideAIPrompt": {
-    "message": "Sebenzisa imiyalo ngokwezifiso ngokuhumusha kwe-Gemini/OpenRouter. Sebenzisa i-{targetLang} ne-{lyrics}.",
+    "message": "Engeza imiyalelo yakho yokuhumusha nge-AI. Sebenzisa i-{targetLang} ne-{lyrics}.",
     "description": "Description"
   },
   "labelCustomAIPrompt": {
@@ -425,6 +425,24 @@
   "descLargerTextMode": {
     "message": "Khetha ukuthi iyiphi ingxenye yombhalo okufanele ibonakale inkulu.",
     "description": "Description"
+  },
+  "labelInlinePronunciationAlignment": {
+    "message": "Ukuqondanisa ukuphimisela namagama"
+  },
+  "descInlinePronunciationAlignment": {
+    "message": "Khetha ukuthi ukuphimisela kuqondaniswe kanjani negama ngalinye lengoma."
+  },
+  "optionPronunciationCentered": {
+    "message": "Maphakathi"
+  },
+  "optionPronunciationWordStart": {
+    "message": "Ekuqaleni kwegama"
+  },
+  "settingHideChinesePronunciation": {
+    "message": "Fihla indlela yokuphimisa isiShayina"
+  },
+  "descHideChinesePronunciation": {
+    "message": "Fihla izinkomba zokuphimisa isiShayina futhi ugcine i-Jyutping yesiCantonese."
   },
   "settingHideLatinPronunciation": {
     "message": "Fihla ukuphinyiselwa kwe-Latin",
@@ -1231,6 +1249,12 @@
   },
   "descCustomLLMKey": {
     "message": "Stored locally and sent only to your configured API address. Leave blank if no key is needed."
+  },
+  "labelCustomLLMHeaders": {
+    "message": "Izihloko zesicelo ezenziwe ngokwezifiso"
+  },
+  "descCustomLLMHeaders": {
+    "message": "Okwesihumusho, ukuloba imisindo nokuhlola uxhumano. Faka ipheya elilodwa elithi Igama: inani emgqeni ngamunye."
   },
   "labelCustomLLMModel": {
     "message": "Model name"

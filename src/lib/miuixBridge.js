@@ -46,6 +46,7 @@ const DEBOUNCED_KEYS = new Set([
     'customLLMBaseUrl',
     'customLLMApiKey',
     'customLLMModel',
+    'customLLMHeaders',
     'deeplApiKey',
     'customGeminiPrompt',
     'customGeminiRomanizePrompt'

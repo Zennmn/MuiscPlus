@@ -15,6 +15,8 @@ const WHITESPACE_RE = /\s/g;
  */
 export function chunkAndSplitLyricWords(
 	words: LyricWord[],
+	showReading = true,
+	keepWhole?: ReadonlySet<LyricWord>,
 ): (LyricWord | LyricWord[])[] {
 	const result: (LyricWord | LyricWord[])[] = [];
 	let currentGroup: LyricWord[] = [];
@@ -46,7 +48,9 @@ export function chunkAndSplitLyricWords(
 	for (const w of words) {
 		const content = w.word.trim();
 		const isSpace = content.length === 0;
-		const romanWord = w.romanWord ?? "";
+		const romanWord = showReading && w.romanWord?.replace(/\u200b/g, "").trim()
+			? w.romanWord
+			: "";
 		const obscene = w.obscene ?? false;
 		const hasRuby = (w.ruby?.length ?? 0) > 0;
 
@@ -55,7 +59,11 @@ export function chunkAndSplitLyricWords(
 			continue;
 		}
 
-		if (hasRuby) {
+		const wordParts = content ? content.split(/\s+/u) : [];
+		const romanParts = romanWord.trim() ? romanWord.trim().split(/\s+/u) : [];
+		const readingMismatch = wordParts.length > 1 &&
+			romanParts.length > 0 && romanParts.length !== wordParts.length;
+		if (hasRuby || readingMismatch || /[\r\n]/.test(content) || keepWhole?.has(w)) {
 			const leadingSpaceMatch = w.word.match(/^\s+/);
 			const trailingSpaceMatch = w.word.match(/\s+$/);
 			const leadingSpace = leadingSpaceMatch ? leadingSpaceMatch[0] : "";
@@ -71,9 +79,11 @@ export function chunkAndSplitLyricWords(
 				});
 			}
 
-			processAtom({
+			flushGroup();
+			result.push({
 				...w,
 				word: content,
+				romanWord,
 				obscene: obscene,
 			});
 
@@ -95,15 +105,6 @@ export function chunkAndSplitLyricWords(
 		const timeSpan = w.endTime - w.startTime;
 		const timePerUnit = timeSpan / totalLength;
 
-		const wordParts = w.word
-			.trim()
-			.split(/\s+/)
-			.filter((p) => p.length > 0);
-		const romanTrimmed = romanWord.trim();
-		const romanParts =
-			romanTrimmed.length > 0
-				? romanTrimmed.split(/\s+/).filter((p) => p.length > 0)
-				: [];
 		const isMatched =
 			wordParts.length > 0 && wordParts.length === romanParts.length;
 
@@ -114,6 +115,7 @@ export function chunkAndSplitLyricWords(
 			if (!part.trim()) {
 				const startTime = w.startTime + currentOffset * timePerUnit;
 				processAtom({
+					...w,
 					word: part,
 					romanWord: "",
 					startTime: startTime,

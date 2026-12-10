@@ -3,7 +3,7 @@ import { flushSync } from 'react-dom';
 import { createRoot } from 'react-dom/client';
 import { AnimatePresence, MotionConfig, motion, useIsPresent } from 'framer-motion';
 import { atom, createStore, Provider, useAtomValue } from 'jotai';
-import { PrebuiltLyricPlayer, lyricPlaybackReadyAtom, lyricSeekPositionAtom } from '../../vendor/amll/packages/react-full/src/components/PrebuiltLyricPlayer';
+import { PrebuiltLyricPlayer, lyricPlaybackReadyAtom, lyricClockSampleAtom, lyricSeekPositionAtom } from '../../vendor/amll/packages/react-full/src/components/PrebuiltLyricPlayer';
 import { ToggleIconButton } from '../../vendor/amll/packages/react-full/src/components/ToggleIconButton';
 import PlayIcon from '../../vendor/amll/packages/react-full/src/components/PrebuiltLyricPlayer/icon_play.svg?react';
 import StarIcon from '../../vendor/amll/packages/react-full/src/components/ToggleIconButton/star.svg?react';
@@ -14,6 +14,7 @@ import * as callbacks from '../../vendor/amll/packages/react-full/src/states/cal
 import * as config from '../../vendor/amll/packages/react-full/src/states/configAtoms';
 import * as controls from '../../vendor/amll/packages/react-full/src/states/controlsAtoms';
 import { convertLyrics, getPlainLyrics, seekPosition } from './lyricsAdapter.mjs';
+import { LyricPlaybackClock } from './lyricPlaybackClock.mjs';
 import { filterOpeningCredits } from './openingCredits.mjs';
 import { createPerformanceDiagnostics } from './performanceDiagnostics.mjs';
 import { playerFontFamily } from '../../src/lib/playerFont.js';
@@ -545,6 +546,8 @@ export function createPlayer(host, options = {}) {
   let playback = {};
   let lastSampleSequence = -1;
   let lastTimelineRevision = null;
+  let lastSeekRevision = 0;
+  const lyricClock = new LyricPlaybackClock();
   let pendingLyricSeek = null;
   let lyricSeekTimer;
   let snapshotRequestAt = -Infinity;
@@ -1298,6 +1301,7 @@ export function createPlayer(host, options = {}) {
     fontLoader.update(settings.appleMusicPlayerFontFile, fontFamily);
     const backgroundRenderer = settings.appleMusicAMLLBackgroundRenderer === 'titanium' ? 'titanium' : 'mesh';
     patchView({ animated: settings.appleMusicAMLLBackground !== false, backgroundRenderer, lightweight: !!settings.lightweight,
+      inlinePronunciationAlignment: settings.inlinePronunciationAlignment === 'amll' ? 'amll' : 'centered',
       ...(['none', 'translate', 'romanize', 'both'].includes(settings.appleMusicDisplayMode) ? { displayMode: settings.appleMusicDisplayMode } : {}),
     });
     const set = (key, value) => { if (store.get(config[key]) !== value) store.set(config[key], value); };
@@ -1333,6 +1337,7 @@ export function createPlayer(host, options = {}) {
   function resetTimeBaseline() {
     // The source sequence spans songs; keep its watermark when the song changes.
     lastTimelineRevision = null;
+    lyricClock.reset();
     store.set(lyricPlaybackReadyAtom, false);
     clearLyricSeekHold();
   }
@@ -1353,7 +1358,9 @@ export function createPlayer(host, options = {}) {
   function updateTick(seconds, sample) {
     if (destroyed || !Number.isFinite(seconds)) return;
     if (!sample || typeof sample !== 'object') {
+      lyricClock.reset();
       applyPosition(Math.max(0, seconds));
+      store.set(lyricClockSampleAtom, null);
       return;
     }
     const sequence = Number.isSafeInteger(sample.sampleSequence) ? sample.sampleSequence : null;
@@ -1380,8 +1387,6 @@ export function createPlayer(host, options = {}) {
     let next = raw;
     if (advancing && age !== null && age >= 0 && age <= 250) {
       next = raw + Math.min(age, 100) * playbackRate / 1000;
-      // Hold tiny same-revision backward jitter from changing message age; a real seek changes revision.
-      if (!revisionChanged && next < position && position - next <= 0.12) next = position;
     } else if (age !== null && (age > 250 || age < -5)) {
       // Stale or implausibly future: never move the timeline with this sample.
       requestFreshSample();
@@ -1389,10 +1394,21 @@ export function createPlayer(host, options = {}) {
     }
     const wasReady = store.get(lyricPlaybackReadyAtom);
     // Require proof of motion after a timeline change; allow repeated rounded reads during steady playback.
-    const ready = playing && (sample.timeSource !== 'media' || advancing
-      || (!blocked && !revisionChanged && wasReady === true));
+    const ready = playing && !blocked && (sample.timeSource !== 'media' || advancing
+      || (!revisionChanged && wasReady === true));
     if (!ready && wasReady !== false) store.set(lyricPlaybackReadyAtom, false);
+    const seekRevision = sample.timelineSeekRevision;
+    const explicitSeek = sample.isSeeking !== true
+      && Number.isSafeInteger(seekRevision) && seekRevision > lastSeekRevision;
+    if (explicitSeek) lastSeekRevision = seekRevision;
     lastTimelineRevision = revision;
+    store.set(lyricClockSampleAtom, lyricClock.sync(next * 1000, performance.now(), {
+      rawPosition: raw * 1000,
+      playing: ready,
+      rate: playbackRate,
+      revisionChanged,
+      explicitSeek,
+    }));
     applyPosition(next);
     if (ready && wasReady !== true) store.set(lyricPlaybackReadyAtom, true);
     const seek = pendingLyricSeek;
@@ -1803,6 +1819,7 @@ export function createPlayer(host, options = {}) {
       <PrebuiltLyricPlayer
         className="lyplus-amll-layout"
         lyricTimeOffsetMs={view.offset}
+        inlinePronunciationAlignment={view.inlinePronunciationAlignment}
         playlistOpened={!!view.queueOpen}
         playlistSlot={queuePanel}
         onPlaylistOpenedChange={opened => opened ? openQueue() : closePanels(false)}
@@ -2269,8 +2286,15 @@ export function createPlayer(host, options = {}) {
     },
     updateSettings(next) {
       diagnostics.finish('settings-changed');
+      const previous = settings;
       applySettings(next);
-      if (lastArgs) { lastArgs[3] = settings; lastArgs[6] = settings.largerTextMode || 'lyrics'; displayLyrics(...lastArgs); }
+      if (lastArgs) {
+        lastArgs[3] = settings;
+        lastArgs[6] = settings.largerTextMode || 'lyrics';
+        const lyricsKeys = ['wordByWord', 'largerTextMode', 'hidePhoneticDup', 'hideChinesePronunciation',
+          'hideOpeningCredits', 'appleMusicDisplayMode', 'displayMode'];
+        if (lyricsKeys.some(key => settings[key] !== previous[key])) displayLyrics(...lastArgs);
+      }
       if (settings.lightweight) invalidatePresentation();
     },
     preparePresentation,

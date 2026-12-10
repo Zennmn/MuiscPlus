@@ -5,6 +5,8 @@
 
 import {
 	type BaseRenderer,
+	DomLyricPlayer,
+	type InlinePronunciationAlignment,
 	IsolationRenderer,
 	type OptimizeLyricOptions,
 	TitaniumRenderer,
@@ -135,6 +137,8 @@ import styles from "./index.module.css";
 export const lyricSeekPositionAtom = atom<number | null>(null);
 /** 宿主可等待媒体时钟推进后再恢复歌词动画。null 沿用宿主的播放状态。 */
 export const lyricPlaybackReadyAtom = atom<boolean | null>(null);
+/** Host-corrected lyric position in milliseconds, independent of the progress controls. */
+export const lyricClockSampleAtom = atom<{ position: number; rate: number; seek: boolean } | null>(null);
 
 const PrebuiltMusicInfo: FC<{
 	className?: string;
@@ -373,8 +377,10 @@ const PrebuiltCoreLyricPlayer: FC<{
 	bottomLine?: React.ReactNode;
 	optimizeOptions?: OptimizeLyricOptions;
 	lyricTimeOffsetMs?: number;
+	inlinePronunciationAlignment?: InlinePronunciationAlignment;
 	disabled?: boolean;
-}> = ({ alignPosition, alignAnchor, bottomLine, optimizeOptions, lyricTimeOffsetMs = 0, disabled = false }) => {
+}> = ({ alignPosition, alignAnchor, bottomLine, optimizeOptions, lyricTimeOffsetMs = 0,
+	inlinePronunciationAlignment, disabled = false }) => {
 	const amllPlayerRef = useRef<LyricPlayerRef>(null);
 	const musicIsPlaying = useAtomValue(musicPlayingAtom);
 	const lyricPlaybackReady = useAtomValue(lyricPlaybackReadyAtom);
@@ -382,7 +388,7 @@ const PrebuiltCoreLyricPlayer: FC<{
 	const isLyricPageOpened = useAtomValue(isLyricPageOpenedAtom);
 	const store = useStore();
 	const seekPosition = useAtomValue(lyricSeekPositionAtom);
-	const lyricPosition = seekPosition ?? store.get(musicPlayingPositionAtom);
+	const lyricPosition = seekPosition ?? store.get(lyricClockSampleAtom)?.position ?? store.get(musicPlayingPositionAtom);
 
 	// Drive AMLL directly at the incoming media frame cadence. Subscribing through
 	// useAtomValue here would re-render the entire lyric component for every frame.
@@ -400,16 +406,22 @@ const PrebuiltCoreLyricPlayer: FC<{
 			if (!player) return;
 			const target = store.get(lyricSeekPositionAtom);
 			if (target !== null && player.getIsPlaying()) player.pause();
-			const position = target ?? store.get(musicPlayingPositionAtom);
+			const sample = store.get(lyricClockSampleAtom);
+			player.setEnableAutoSeekDetection(!sample);
+			if (player instanceof DomLyricPlayer) player.setLyricPlaybackRate(sample?.rate ?? 1);
+			const position = target ?? sample?.position ?? store.get(musicPlayingPositionAtom);
 			player.setCurrentTime(
 				Math.max(0, Math.round(position - lyricTimeOffsetMs)),
 				isSeek,
 			);
 		};
-		syncTime();
+		syncTime(true);
 		const unsubscribePosition = store.sub(musicPlayingPositionAtom, () => {
 			// While a seek is pending, stale samples must not rewrite the held target.
-			if (store.get(lyricSeekPositionAtom) === null) syncTime();
+			if (store.get(lyricSeekPositionAtom) === null && !store.get(lyricClockSampleAtom)) syncTime();
+		});
+		const unsubscribeClock = store.sub(lyricClockSampleAtom, () => {
+			if (store.get(lyricSeekPositionAtom) === null) syncTime(store.get(lyricClockSampleAtom)?.seek);
 		});
 		const unsubscribeSeek = store.sub(lyricSeekPositionAtom, () => {
 			// On release the landing line may still be active. Reanchor its mask
@@ -421,6 +433,7 @@ const PrebuiltCoreLyricPlayer: FC<{
 		const unsubscribeReady = store.sub(lyricPlaybackReadyAtom, syncPlaying);
 		return () => {
 			unsubscribePosition();
+			unsubscribeClock();
 			unsubscribeSeek();
 			unsubscribePlaying();
 			unsubscribeReady();
@@ -527,6 +540,7 @@ const PrebuiltCoreLyricPlayer: FC<{
 			enableScale={enableLyricLineScaleEffect}
 			enableSpring={enableLyricLineSpringAnimation}
 			enableTextAutospace
+			inlinePronunciationAlignment={inlinePronunciationAlignment}
 			wordFadeWidth={lyricWordFadeWidth}
 			lyricPlayer={lyricPlayerImplementation}
 			onLyricLineClick={handleLineClick}
@@ -654,6 +668,7 @@ export interface PrebuiltLyricPlayerProps extends HTMLProps<HTMLDivElement> {
 	menuButtonProps?: ComponentPropsWithRef<typeof MusicInfo>["menuButtonProps"];
 	/** Lyrics-only timing correction; progress controls keep the actual media time. */
 	lyricTimeOffsetMs?: number;
+	inlinePronunciationAlignment?: InlinePronunciationAlignment;
 }
 
 /** 把低频订阅收进背景子树，避免鼓点更新带动整个播放器重渲染。 */
@@ -681,6 +696,7 @@ export const PrebuiltLyricPlayer: FC<PrebuiltLyricPlayerProps> = ({
 	playlistControls,
 	playlistButtonLabel,
 	lyricTimeOffsetMs,
+	inlinePronunciationAlignment,
 	onPlaylistClick,
 	onAirPlayClick,
 	fullscreenButtonSlot,
@@ -967,6 +983,7 @@ export const PrebuiltLyricPlayer: FC<PrebuiltLyricPlayerProps> = ({
 						bottomLine={bottomLineSlot}
 						optimizeOptions={optimizeOptions}
 						lyricTimeOffsetMs={lyricTimeOffsetMs}
+						inlinePronunciationAlignment={inlinePronunciationAlignment}
 						disabled={showPlaylist}
 					/>
 				}

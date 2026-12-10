@@ -25,9 +25,7 @@ export class LyricLineGroup extends LyricLineGroupBase<LyricLineEl> {
 		this.element = document.createElement("div");
 		this.element.className = styles.lyricLineWrapper;
 
-		if (mainLine.getLine().isDuet) {
-			this.element.classList.add(styles.isDuetWrapper);
-		}
+		this.element.classList.toggle(styles.lyricRightAligned, mainLine.alignRight);
 
 		this.element.appendChild(mainLine.getElement());
 		this.posY.setPosition(window.innerHeight * 2);
@@ -141,13 +139,9 @@ export class LyricLineGroup extends LyricLineGroupBase<LyricLineEl> {
 
 		this.isBgFirst = bgStartTime < mainStartTime;
 
-		if (this.mainLine.getLine().isDuet) {
-			bgLine.getElement().classList.add(styles.lyricDuetLine);
-			this.element.classList.add(styles.isDuetWrapper);
-		}
-
 		this.bgWrapper = document.createElement("div");
 		this.bgWrapper.className = styles.bgWrapper;
+		this.bgWrapper.classList.toggle(styles.lyricRightAligned, bgLine.alignRight);
 
 		this.bgWrapper.appendChild(bgLine.getElement());
 

@@ -4,6 +4,7 @@
  */
 
 import { Elements, Values } from "../constants";
+import { alignLyricVoices } from "../../../core/src/utils/lyric-alignment.ts";
 import type {
 	AmllLyricLine,
 	AmllLyricResult,
@@ -47,8 +48,9 @@ export function toAmllLyrics(
 
 				if (w.ruby && w.ruby.length > 0) {
 					amllWord.ruby = w.ruby.map((r) => ({
-						startTime: r.startTime,
-						endTime: r.endTime,
+						...(r.startTime !== undefined && r.endTime !== undefined ? {
+							startTime: r.startTime, endTime: r.endTime,
+						} : {}),
 						word: r.text,
 					}));
 				}
@@ -78,7 +80,7 @@ export function toAmllLyrics(
 		}
 
 		let romanText = "";
-		let romanWords: Syllable[] | undefined;
+		let romanizationLanguage: string | undefined;
 		if (source.romanizations && source.romanizations.length > 0) {
 			const targetRoman =
 				(options?.romanizationLanguage &&
@@ -87,21 +89,22 @@ export function toAmllLyrics(
 					)) ||
 				source.romanizations[0];
 
-			romanWords = targetRoman.words;
+			romanizationLanguage = targetRoman.language;
+			romanText = targetRoman.text;
+			const readingWords = targetRoman.words;
 
-			if (!romanWords || romanWords.length === 0) {
-				romanText = targetRoman.text;
+			if (isBG) romanText = unwrapBackingReading(romanText);
+			if (result.metadata.timingMode === "Word" && readingWords?.length &&
+				alignRomanization(amllWords, readingWords, romanText, isBG)) {
+				romanText = "";
 			}
-		}
-
-		if (romanWords && amllWords.length > 0) {
-			alignRomanization(amllWords, romanWords);
 		}
 
 		return {
 			words: amllWords,
 			translatedLyric: transText,
 			romanLyric: romanText,
+			...(romanizationLanguage ? { romanizationLanguage } : {}),
 			isBG: isBG,
 			isDuet: isDuet,
 			startTime: source.startTime,
@@ -109,38 +112,15 @@ export function toAmllLyrics(
 		};
 	};
 
-	let lastPersonAgentId: string | null = null;
-	let lastPersonIsDuet: boolean = false;
-
-	for (const line of result.lines) {
-		const agentId = line.agentId || Values.AgentDefault;
-		const agent = result.metadata.agents?.[agentId];
-		const isGroup = agent?.type === Values.Group;
-		const isOther = agent?.type === Values.Other;
-
-		let currentIsDuet = false;
-
-		// Apple Music 风格的对唱识别逻辑
-		if (isGroup) {
-			// 合唱始终非对唱，且不影响其他 agent type 的交替计算
-			currentIsDuet = false;
-		} else {
-			if (lastPersonAgentId === null) {
-				// 如果第一次遇到的演唱者类型是 Other，强制为对唱，否则非对唱
-				currentIsDuet = !!isOther;
-				lastPersonAgentId = agentId;
-				lastPersonIsDuet = currentIsDuet;
-			} else if (lastPersonAgentId === agentId) {
-				// 与上一个非 Group 演唱者相同，保持对唱状态
-				currentIsDuet = lastPersonIsDuet;
-			} else {
-				// 与上一个非 Group 演唱者不同，翻转对唱侧
-				currentIsDuet = !lastPersonIsDuet;
-				lastPersonAgentId = agentId;
-				lastPersonIsDuet = currentIsDuet;
-			}
-		}
-
+	const duetSides = alignLyricVoices(result.lines.map(({ agentId, text }) => ({
+		id: text.trim() ? agentId : undefined,
+		type: agentId === Values.AgentGroup || agentId === Values.Group
+			? Values.Group
+			: agentId ? result.metadata.agents?.[agentId]?.type : undefined,
+		text,
+	})));
+	for (const [index, line] of result.lines.entries()) {
+		const currentIsDuet = duetSides[index];
 		const amllMain = convertToAmllLine(line, false, currentIsDuet);
 		amllLines.push(amllMain);
 
@@ -195,70 +175,86 @@ export function toAmllLyrics(
 	};
 }
 
-function alignRomanization(amllWords: AmllLyricWord[], romanWords: Syllable[]) {
-	let romanSearchStartIndex = 0;
-
-	/** 交并比阈值，至少有 10% 的面积重合 */
-	const MIN_IOU_THRESHOLD = 0.1;
-
-	/** 快速通道，优先匹配时间戳完全相同的主歌词和音译音节，同时避免浮点数误差 */
-	const FAST_TRACK_TOLERANCE_MS = 2;
-
-	for (let i = 0; i < amllWords.length; i++) {
-		const main = amllWords[i];
-		const mainEndTime = main.endTime;
-
-		let maxIou = 0;
-		let bestMatchIndex = -1;
-		let isFastTrackMatched = false;
-
-		let j = romanSearchStartIndex;
-		while (j < romanWords.length) {
-			const sub = romanWords[j];
-
-			if (Math.abs(main.startTime - sub.startTime) <= FAST_TRACK_TOLERANCE_MS) {
-				main.romanWord = sub.text;
-				romanSearchStartIndex = j + 1;
-				isFastTrackMatched = true;
-				break;
-			}
-
-			const subEndTime = sub.endTime;
-
-			// 交集
-			const overlapStart = Math.max(main.startTime, sub.startTime);
-			const overlapEnd = Math.min(mainEndTime, subEndTime);
-			const intersection = Math.max(0, overlapEnd - overlapStart);
-
-			if (intersection > 0) {
-				// 并集
-				const unionStart = Math.min(main.startTime, sub.startTime);
-				const unionEnd = Math.max(mainEndTime, subEndTime);
-				const unionDuration = Math.max(1, unionEnd - unionStart);
-
-				const iou = intersection / unionDuration;
-
-				if (iou > maxIou) {
-					maxIou = iou;
-					bestMatchIndex = j;
-				}
-			}
-
-			if (sub.startTime >= mainEndTime) {
-				break;
-			}
-			j++;
-		}
-
-		if (
-			!isFastTrackMatched &&
-			bestMatchIndex !== -1 &&
-			maxIou >= MIN_IOU_THRESHOLD
-		) {
-			main.romanWord = romanWords[bestMatchIndex].text;
-			romanSearchStartIndex = bestMatchIndex + 1;
+function unwrapBackingReading(value: string): string {
+	const text = value.trim();
+	if (!/^[（(]/.test(text)) return text;
+	const closing: string[] = [];
+	for (let i = 0; i < text.length; i++) {
+		const character = text[i];
+		if (character === "(" || character === "（") {
+			closing.push(character === "(" ? ")" : "）");
+		} else if (character === ")" || character === "）") {
+			if (closing.pop() !== character) return text;
+			if (!closing.length) return i === text.length - 1 ? text.slice(1, -1).trim() : text;
 		}
 	}
+	return text;
+}
+
+const readingTextKey = (value: string) => value.replace(/\s+/gu, " ").trim();
+
+function wordBreakPositions(value: string): string {
+	let words = 0;
+	const breaks: number[] = [];
+	for (const [part] of value.matchAll(/\S+|\n/g)) {
+		if (part === "\n") breaks.push(words);
+		else words++;
+	}
+	return breaks.join(",");
+}
+
+function alignRomanization(
+	main: AmllLyricWord[],
+	readings: Syllable[],
+	fullText: string,
+	isBG: boolean,
+): boolean {
+	const positional = readings.every(reading => reading.untimed);
+	if (positional && readings.length !== main.length) return false;
+
+	const paired = main.map(() => "");
+	let previous = -1;
+	let previousStart = -1;
+	let previousEnd = -1;
+	for (const [position, reading] of readings.entries()) {
+		let index = position;
+		if (!positional) {
+			const { startTime, endTime } = reading;
+			if (reading.untimed || !Number.isSafeInteger(startTime) || !Number.isSafeInteger(endTime) ||
+				startTime < previousStart || endTime < previousEnd || endTime < startTime) return false;
+			const exact = main.flatMap((word, i) => word.startTime === startTime ? [i] : []);
+			const matches = exact.length === 1 && endTime <= main[exact[0]].endTime
+				? exact
+				: main.flatMap((word, i) => word.startTime <= startTime && startTime < word.endTime &&
+					endTime <= word.endTime ? [i] : []);
+			index = matches.length === 1 ? matches[0] : -1;
+			if (index < previous || index < 0) return false;
+			previous = index;
+			previousStart = startTime;
+			previousEnd = endTime;
+		}
+		paired[index] += reading.text + (reading.endsWithSpace ? " " : "");
+	}
+
+	const joined = paired.join("");
+	if (isBG && readingTextKey(joined) !== readingTextKey(fullText)) {
+		const unwrapped = unwrapBackingReading(joined);
+		if (readingTextKey(unwrapped) === readingTextKey(fullText)) {
+			const begin = joined.indexOf(unwrapped, joined.search(/\S/) + 1);
+			const end = begin + unwrapped.length;
+			let offset = 0;
+			for (const [index, value] of paired.entries()) {
+				paired[index] = value.slice(Math.max(0, begin - offset), Math.max(0, end - offset));
+				offset += value.length;
+			}
+		}
+	}
+	if (readingTextKey(paired.join("")) !== readingTextKey(fullText)) return false;
+	if (main.some((word, i) => /[\p{L}\p{N}]/u.test(word.word) && !/[^\s\u200B]/u.test(paired[i]))) return false;
+	if (main.some((word, i) => wordBreakPositions(word.word) !== wordBreakPositions(paired[i]))) return false;
+
+	main.forEach((word, i) => { word.romanWord = paired[i]; });
+	return true;
 }
 
 /**

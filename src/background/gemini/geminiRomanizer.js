@@ -1,6 +1,7 @@
 import { CONFIG } from '../constants.js';
 import { Utilities } from '../utils/utilities.js';
 import { createRomanizationPrompt } from '../services/translation/prompts.js';
+import { cleanLLMJson, fetchGeminiContent, llmRequestSignal } from '../services/translation/llmTransport.js';
 import { SchemaBuilder } from './schemaBuilder.js';
 import { GoogleService } from '../services/googleService.js';
 import {
@@ -8,8 +9,9 @@ import {
   createUnitSchema,
   createUnitPrompt,
   createUnitRepairPrompt,
-  parseUnitAnswer,
-  isUnitAnswerValid,
+  normalizeLatinLanguageTag,
+  RomanizationResponseError,
+  unitSystemPrompt,
   applyUnitReadings,
 } from './unitRomanization.js';
 
@@ -19,16 +21,17 @@ export class GeminiRomanizer {
     this.requestContent = requestContent;
     this.providerName = providerName;
     this.modelName = settings.geminiRomanizationModel;
-    this.url = `https://generativelanguage.googleapis.com/v1beta/models/${this.modelName}:generateContent?key=${settings.geminiApiKey}`;
   }
 
-  async romanize(structuredInput, songInfo = {}, targetLang, targetScript = 'latin') {
+  async romanize(structuredInput, songInfo = {}, targetLang, targetScript = 'latin', options = {}) {
     // Latin output follows the per-unit contract: one reading string per timed
     // unit, so no free-text alignment step is needed.
     if (targetScript === 'latin') {
-      return this.romanizeUnits(structuredInput, songInfo, targetScript);
+      return this.romanizeUnits(structuredInput, songInfo, options);
     }
 
+    const signal = llmRequestSignal(options.signal);
+    signal.throwIfAborted();
     const { lyricsForApi, reconstructionPlan } = this.prepareLyrics(structuredInput, targetScript);
     const hasAnyChunks = lyricsForApi.some(line => line.chunk && line.chunk.length > 0);
 
@@ -51,8 +54,8 @@ export class GeminiRomanizer {
     // Ask the provider up to 3 times to repair missing/unromanized lines.
     for (let attempt = 1; attempt <= maxAttempts; attempt++) {
       try {
-        responseText = await this.callGeminiAPI(contents, schema);
-        const cleanedText = this.cleanJsonOutput(responseText);
+        responseText = await this.callGeminiAPI(contents, schema, signal);
+        const cleanedText = cleanLLMJson(responseText);
         let parsedJson;
 
         try {
@@ -137,6 +140,8 @@ Requirements:
         }
 
       } catch (e) {
+        signal.throwIfAborted();
+        if (e instanceof RangeError) throw e;
         console.warn(`${this.providerName} API call attempt ${attempt} failed:`, e.message);
         lastError = e;
         if (attempt === maxAttempts && validResultsMap.size === 0) {
@@ -199,81 +204,63 @@ Requirements:
     return this.reconstructLyrics(alignedApiLyrics, reconstructionPlan, hasAnyChunks);
   }
 
-  /**
-   * Per-unit romanization following the ttml-transliterate contract: the model
-   * returns exactly one reading per timed unit, so no free-text alignment runs.
-   * Latin units are copied verbatim and standalone non-Latin punctuation becomes
-   * a single U+200B, both filled locally.
-   */
-  async romanizeUnits(structuredInput, songInfo = {}, targetScript = 'latin') {
-    const { lines, chunked, plan } = prepareUnitLines(structuredInput, targetScript);
+  async romanizeUnits(structuredInput, songInfo = {}, { signal, cantoneseOnly = false } = {}) {
+    signal = llmRequestSignal(signal);
+    signal.throwIfAborted();
+    const lines = prepareUnitLines(structuredInput);
+    if (!lines.length) return [];
     const results = new Map();
-
-    if (lines.length > 0) {
-      const schema = createUnitSchema();
-      const customPrompt = this.settings.overrideGeminiRomanizePrompt
-        ? this.settings.customGeminiRomanizePrompt : '';
-      const contents = [{ role: 'user', parts: [{ text: createUnitPrompt(lines, songInfo, customPrompt) }] }];
-      const maxAttempts = 3;
-      let lastError = null;
-
-      for (let attempt = 1; attempt <= maxAttempts; attempt++) {
-        let parsed = null;
-        try {
-          const responseText = await this.callGeminiAPI(contents, schema);
-          parsed = JSON.parse(this.cleanJsonOutput(responseText));
-        } catch (error) {
-          lastError = error;
-          if (attempt === maxAttempts && results.size === 0) throw error;
-          console.warn(this.providerName + ' unit romanization attempt ' + attempt + ' failed:', error.message);
-          continue;
-        }
-
-        for (const { index, readings } of parseUnitAnswer(parsed, lines.length)) {
-          if (!results.has(index) && isUnitAnswerValid(lines[index], readings)) {
-            results.set(index, readings);
-          }
-        }
-
-        const broken = lines.map((_, index) => index).filter(index => !results.has(index));
-        if (broken.length === 0) {
-          console.log(this.providerName + ' unit romanization completed on attempt ' + attempt);
-          break;
-        }
-        if (attempt === maxAttempts) {
-          console.warn(this.providerName + ' unit romanization left ' + broken.length + ' line(s) unread.');
-          break;
-        }
-
-        console.warn(this.providerName + ' unit romanization attempt ' + attempt + ': repairing ' + broken.length + ' line(s).');
-        contents.push({ role: 'model', parts: [{ text: JSON.stringify(parsed) }] });
-        contents.push({ role: 'user', parts: [{ text: createUnitRepairPrompt(lines, broken) }] });
+    const schema = createUnitSchema(cantoneseOnly);
+    const customPrompt = this.settings.overrideGeminiRomanizePrompt ? this.settings.customGeminiRomanizePrompt : '';
+    const timing = structuredInput.some(line => line.chunk?.length) ? 'Word' : 'Line';
+    const initial = { role: 'user', parts: [{ text: createUnitPrompt(lines, { ...songInfo, timing }, customPrompt, cantoneseOnly) }] };
+    let pending = lines;
+    let lang = '';
+    let lastError;
+    for (let attempt = 0; attempt < 3 && pending.length; attempt++) {
+      signal.throwIfAborted();
+      const contents = attempt
+        ? [initial, { role: 'user', parts: [{ text: createUnitRepairPrompt(pending, lang) }] }]
+        : [initial];
+      let parsed;
+      try {
+        const response = await this.callGeminiAPI(contents, schema, signal, { cantoneseOnly });
+        signal.throwIfAborted();
+        parsed = JSON.parse(cleanLLMJson(response));
+      } catch (error) {
+        signal.throwIfAborted();
+        if (error instanceof RangeError) throw error;
+        lastError = error;
+        continue;
       }
-
-      if (results.size === 0) {
-        throw new Error(this.providerName + ' romanization failed: '
-          + (lastError?.message || 'No valid unit readings were returned.'));
+      if (cantoneseOnly && !results.size && parsed?.skip === true && Object.keys(parsed).length === 1) return null;
+      const candidate = normalizeLatinLanguageTag(parsed?.lang);
+      if (!candidate || (lang && candidate !== lang) || !Array.isArray(parsed?.lines) ||
+          (cantoneseOnly && candidate !== 'zh-Latn-jyutping') || parsed.skip === true) continue;
+      let previous = -1;
+      const pendingIds = new Set(pending.map(line => line.i));
+      if (parsed.lines.some(row => {
+        if (!pendingIds.has(row?.i) || row.i <= previous) return true;
+        previous = row.i;
+        return false;
+      })) continue;
+      const answers = new Map(parsed.lines.map(row => [row.i, row]));
+      for (const line of pending) {
+        const row = answers.get(line.i);
+        const readings = row && applyUnitReadings(line.units, row.readings, row.english_units);
+        if (!readings) continue;
+        lang = candidate;
+        results.set(line.i, {
+          text: readings.join(''),
+          original_line_index: line.i,
+          romanizationLanguage: lang,
+          ...(structuredInput[line.i].chunk?.length ? { chunk: readings.map(text => ({ text })) } : {}),
+        });
       }
+      pending = pending.filter(line => !results.has(line.i));
     }
-
-    return plan.map(({ type, data, apiIndex, originalIndex }) => {
-      if (type === 'verbatim') {
-        return {
-          text: data.text,
-          ...(data.chunk ? { chunk: data.chunk.map(chunk => ({ text: chunk.text })) } : {}),
-          original_line_index: originalIndex,
-        };
-      }
-
-      const units = lines[apiIndex];
-      const readings = applyUnitReadings(units, results.get(apiIndex) || []);
-      const result = {
-        text: readings.join(''),
-        original_line_index: originalIndex,
-      };
-      if (chunked[apiIndex]) result.chunk = readings.map(text => ({ text }));
-      return result;
-    });
+    if (pending.length) throw new RomanizationResponseError(this.providerName + ' romanization failed: incomplete or invalid unit readings.', { cause: lastError });
+    return structuredInput.map((_, index) => results.get(index) || {});
   }
 
   isLineValid(origLine, retLine, targetScript = 'latin') {
@@ -316,54 +303,14 @@ Requirements:
     return true;
   }
 
-  async callGeminiAPI(contents, schema) {
-    if (this.requestContent) return this.requestContent(contents, schema);
+  async callGeminiAPI(contents, schema, signal, unitOptions) {
+    signal?.throwIfAborted();
+    if (this.requestContent) return this.requestContent(contents, schema, signal, unitOptions);
+    if (!this.settings.geminiApiKey) throw new Error('Gemini API Key is not provided');
 
-    const isGemma = this.modelName.toLowerCase().includes("gemma");
-
-    const generationConfig = {
-      temperature: 0.0
-    };
-
-    if (!isGemma) {
-      generationConfig.response_mime_type = "application/json";
-      generationConfig.responseSchema = schema;
-    }
-
-    const requestBody = {
-      contents,
-      generation_config: generationConfig
-    };
-
-    const response = await fetch(this.url, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(requestBody)
+    return fetchGeminiContent(this.settings.geminiApiKey, this.modelName, contents, {
+      schema, signal, systemPrompt: unitOptions ? unitSystemPrompt() : undefined,
     });
-
-    if (!response.ok) {
-      const errorData = await response.json().catch(() => ({
-        error: { message: response.statusText }
-      }));
-      throw new Error(`Gemini API call failed with status ${response.status}: ${errorData.error.message}`);
-    }
-
-    const data = await response.json();
-
-    if (data.promptFeedback?.blockReason) {
-      throw new Error(`Gemini blocked the request: ${data.promptFeedback.blockReason}`);
-    }
-
-    return data.candidates[0].content.parts[0].text;
-  }
-
-  cleanJsonOutput(text) {
-    if (!text) return "";
-    return text
-      .trim()
-      .replace(/^```json\s*/i, "")
-      .replace(/^```\s*/i, "")
-      .replace(/\s*```$/, "");
   }
 
   prepareLyrics(structuredInput, targetScript = 'latin') {

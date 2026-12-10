@@ -383,7 +383,7 @@
     "description": "Toggle label"
   },
   "descOverrideAIPrompt": {
-    "message": "Gemini/OpenRouter மொழிபெயர்ப்பிற்கு தனிப்பயன் ப்ராம்ட்களைப் பயன்படுத்தவும். {targetLang} மற்றும் {lyrics} ஐப் பயன்படுத்தவும்.",
+    "message": "AI மொழிபெயர்ப்பிற்குத் தனிப்பயன் வழிமுறைகளைச் சேர்க்கவும். {targetLang} மற்றும் {lyrics} ஐப் பயன்படுத்தவும்.",
     "description": "Description"
   },
   "labelCustomAIPrompt": {
@@ -425,6 +425,24 @@
   "descLargerTextMode": {
     "message": "உரையின் எந்தப் பகுதி பெரியதாகத் தோன்ற வேண்டும் என்பதைத் தேர்ந்தெடுக்கவும்.",
     "description": "Description"
+  },
+  "labelInlinePronunciationAlignment": {
+    "message": "சொற்களுடன் உச்சரிப்பு சீரமைப்பு"
+  },
+  "descInlinePronunciationAlignment": {
+    "message": "பாடலின் ஒவ்வொரு சொல்லுடனும் உச்சரிப்பை எவ்வாறு சீரமைப்பது என்பதைத் தேர்வுசெய்யவும்."
+  },
+  "optionPronunciationCentered": {
+    "message": "நடுவில்"
+  },
+  "optionPronunciationWordStart": {
+    "message": "சொல்லின் தொடக்கத்தில்"
+  },
+  "settingHideChinesePronunciation": {
+    "message": "சீன உச்சரிப்பை மறை"
+  },
+  "descHideChinesePronunciation": {
+    "message": "சீன உச்சரிப்பு வழிகாட்டிகளை மறைத்து கான்டனீஸ் ஜுட்பிங்கைத் தக்கவைக்கும்."
   },
   "settingHideLatinPronunciation": {
     "message": "லத்தீன் உச்சரிப்பை மறைக்கவும்",
@@ -1231,6 +1249,12 @@
   },
   "descCustomLLMKey": {
     "message": "Stored locally and sent only to your configured API address. Leave blank if no key is needed."
+  },
+  "labelCustomLLMHeaders": {
+    "message": "தனிப்பயன் கோரிக்கைத் தலைப்புகள்"
+  },
+  "descCustomLLMHeaders": {
+    "message": "மொழிபெயர்ப்பு, ஒலிபெயர்ப்பு மற்றும் இணைப்புச் சோதனைகளுக்கு. ஒவ்வொரு வரியிலும் ஒரு பெயர்: மதிப்பு இணையை உள்ளிடவும்."
   },
   "labelCustomLLMModel": {
     "message": "Model name"

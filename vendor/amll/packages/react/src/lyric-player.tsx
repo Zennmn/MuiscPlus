@@ -1,4 +1,5 @@
 import type {
+	InlinePronunciationAlignment,
 	LyricLine,
 	LyricLineMouseEvent,
 	LyricPlayerBase,
@@ -76,6 +77,7 @@ export interface LyricPlayerProps {
 	 * 设置是否启用主歌词正文的 0.125em 自动间距，默认关闭，不修改歌词文本或时间
 	 */
 	enableTextAutospace?: boolean;
+	inlinePronunciationAlignment?: InlinePronunciationAlignment;
 	/**
 	 * 设置是否隐藏已经播放过的歌词行，默认不隐藏
 	 */
@@ -197,6 +199,7 @@ export const LyricPlayer: ForwardRefExoticComponent<
 			enableBlur,
 			enableScale,
 			enableTextAutospace,
+			inlinePronunciationAlignment,
 			maskObsceneWordsMode,
 			maskObsceneWordChar,
 			hidePassedLines,
@@ -326,6 +329,12 @@ export const LyricPlayer: ForwardRefExoticComponent<
 		useEffect(() => {
 			corePlayer?.setEnableTextAutospace(enableTextAutospace);
 		}, [corePlayer, enableTextAutospace]);
+
+		useLayoutEffect(() => {
+			if (corePlayer instanceof DefaultLyricPlayer) {
+				corePlayer.setInlinePronunciationAlignment(inlinePronunciationAlignment);
+			}
+		}, [corePlayer, inlinePronunciationAlignment]);
 
 		// isSeeking 只标注本次 currentTime 推送是否为跳转，不作为推送的触发源
 		//

@@ -18,6 +18,7 @@ import type {
 	LyricBase,
 	LyricLine,
 	PlatformId,
+	RubyTag,
 	SubLyricContent,
 	Syllable,
 	TTMLMetadata,
@@ -353,7 +354,7 @@ export class TTMLParser {
 	): { main?: SubLyricContent; bg?: SubLyricContent } {
 		const result: { main?: SubLyricContent; bg?: SubLyricContent } = {};
 
-		const mainText = this.normalizeText(base.text);
+		const mainText = base.text;
 		const hasMainWords = !ignoreWords && base.words && base.words.length > 0;
 
 		if (mainText || hasMainWords) {
@@ -361,19 +362,14 @@ export class TTMLParser {
 			if (lang) main.language = lang;
 
 			if (hasMainWords) {
-				const isZeroFallback =
-					base.words?.length === 1 &&
-					base.words?.[0].startTime === 0 &&
-					base.words?.[0].endTime === 0;
-
-				if (!isZeroFallback) main.words = base.words;
+				main.words = base.words;
 			}
 			result.main = main;
 		}
 
 		if ("backgroundVocal" in base && base.backgroundVocal) {
 			const bgVocal = base.backgroundVocal;
-			const bgText = this.normalizeText(bgVocal.text);
+			const bgText = bgVocal.text;
 			const hasBgWords =
 				!ignoreWords && bgVocal.words && bgVocal.words.length > 0;
 
@@ -382,12 +378,7 @@ export class TTMLParser {
 				if (lang) bg.language = lang;
 
 				if (hasBgWords) {
-					const isZeroFallback =
-						bgVocal.words?.length === 1 &&
-						bgVocal.words?.[0].startTime === 0 &&
-						bgVocal.words?.[0].endTime === 0;
-
-					if (!isZeroFallback) bg.words = bgVocal.words;
+				bg.words = bgVocal.words;
 				}
 				result.bg = bg;
 			}
@@ -432,19 +423,20 @@ export class TTMLParser {
 
 				const items = Array.from(container.getElementsByTagName(itemTagName));
 				for (const item of items) {
-					const lang = this.getAttr(item, NS.XML, Attributes.Lang);
+					const lang = this.getAttr(item, NS.XML, Attributes.Lang)
+						|| this.getAttr(container, NS.XML, Attributes.Lang);
 
 					const textNodes = Array.from(
 						item.getElementsByTagName(Elements.Text),
 					);
 					for (const textNode of textNodes) {
 						const forId = textNode.getAttribute(Attributes.For);
-						const parsedContent = this.parseCommonContent(textNode);
+						const parsedContent = this.parseCommonContent(textNode, type === "romanizations");
 
 						if (forId) {
 							const subContents = this.extractSubContent(
 								parsedContent,
-								lang,
+								this.getAttr(textNode, NS.XML, Attributes.Lang) || lang,
 								false,
 							);
 							sidecar[forId] ??= {};
@@ -581,6 +573,8 @@ export class TTMLParser {
 			id: id,
 			...baseContent,
 		};
+		const language = this.getAttr(p, NS.XML, Attributes.Lang);
+		if (language) line.language = language;
 
 		if (songPart) line.songPart = songPart;
 		if (blockIndex !== undefined) line.blockIndex = blockIndex;
@@ -611,7 +605,7 @@ export class TTMLParser {
 		lines.push(line);
 	}
 
-	private parseCommonContent(element: Element): LyricBase {
+	private parseCommonContent(element: Element, annotation = false): LyricBase {
 		const beginAttr = this.getAttr(
 			element,
 			NS.XML,
@@ -627,7 +621,7 @@ export class TTMLParser {
 		const originalStartTime = this.parseTime(beginAttr);
 		const originalEndTime = this.parseTime(endAttr);
 
-		const state = this.extractNodeState(element);
+		const state = this.extractNodeState(element, annotation);
 
 		if (state.backgroundVocal) {
 			if (state.bgTranslations.length > 0) {
@@ -651,7 +645,7 @@ export class TTMLParser {
 			state.backgroundVocal,
 		);
 
-		const cleanFullText = this.normalizeText(state.fullText);
+		const cleanFullText = annotation ? this.normalizeReadingText(state.fullText).trim() : this.normalizeText(state.fullText);
 		const hasTimeAttrs = beginAttr !== null || endAttr !== null;
 		this.applyFallbackWord(
 			state.words,
@@ -666,7 +660,11 @@ export class TTMLParser {
 		return this.buildLyricBase(state, cleanFullText, startTime, endTime);
 	}
 
-	private extractNodeState(element: Element): IParsedState {
+	private normalizeReadingText(text: string): string {
+		return text.replace(/\r\n?/g, "\n").replace(/[^\S\n]+/g, " ");
+	}
+
+	private extractNodeState(element: Element, annotation: boolean): IParsedState {
 		const state: IParsedState = {
 			fullText: "",
 			words: [],
@@ -680,9 +678,9 @@ export class TTMLParser {
 		const childNodes = Array.from(element.childNodes);
 		for (const node of childNodes) {
 			if (node.nodeType === NodeType.TEXT_NODE) {
-				this.processTextNode(state, node);
+				this.processTextNode(state, node, annotation);
 			} else if (node.nodeType === NodeType.ELEMENT_NODE) {
-				this.processElementNode(state, node as Element);
+				this.processElementNode(state, node as Element, annotation);
 			}
 		}
 
@@ -708,6 +706,7 @@ export class TTMLParser {
 			let maxChildEnd = 0;
 
 			for (const el of timedElements) {
+				if (!Number.isFinite(el.startTime) || !Number.isFinite(el.endTime)) continue;
 				if (el.startTime < minChildStart) minChildStart = el.startTime;
 				if (el.endTime > maxChildEnd) maxChildEnd = el.endTime;
 			}
@@ -762,13 +761,13 @@ export class TTMLParser {
 		};
 	}
 
-	private processTextNode(state: IParsedState, node: Node): void {
+	private processTextNode(state: IParsedState, node: Node, annotation: boolean): void {
 		const rawText = node.textContent || "";
 		const isFormatting = rawText.includes("\n");
 
 		if (isFormatting && rawText.trim().length === 0) return;
 
-		const normalizedText = this.normalizeText(rawText, false);
+		const normalizedText = annotation ? this.normalizeReadingText(rawText) : this.normalizeText(rawText, false);
 
 		state.fullText += normalizedText;
 
@@ -783,7 +782,13 @@ export class TTMLParser {
 		}
 	}
 
-	private processElementNode(state: IParsedState, el: Element): void {
+	private processElementNode(state: IParsedState, el: Element, annotation: boolean): void {
+		if (el.localName === "br") {
+			state.fullText += "\n";
+			const previousWord = state.words.at(-1);
+			if (previousWord) previousWord.text += "\n";
+			return;
+		}
 		const role = this.getAttr(el, NS.TTM, Attributes.Role);
 
 		const rubyAttr = this.getAttr(
@@ -800,7 +805,7 @@ export class TTMLParser {
 
 		switch (role) {
 			case Values.RoleBg:
-				state.backgroundVocal = this.parseBackgroundVocal(el);
+				state.backgroundVocal = this.parseBackgroundVocal(el, annotation);
 				break;
 			case Values.RoleTranslation: {
 				const translation = this.parseInlineSubContent(el);
@@ -811,7 +816,7 @@ export class TTMLParser {
 				break;
 			}
 			case Values.RoleRoman: {
-				const romanization = this.parseInlineSubContent(el);
+				const romanization = this.parseInlineSubContent(el, true);
 				if (romanization) {
 					if (romanization.main) state.romanizations.push(romanization.main);
 					if (romanization.bg) state.bgRomanizations.push(romanization.bg);
@@ -819,7 +824,7 @@ export class TTMLParser {
 				break;
 			}
 			default:
-				this.processWordElement(state, el);
+				this.processWordElement(state, el, annotation);
 				break;
 		}
 	}
@@ -848,7 +853,9 @@ export class TTMLParser {
 		}
 
 		let baseText = "";
-		const rubyTags: { text: string; startTime: number; endTime: number }[] = [];
+		let baseBegin = this.getAttr(containerEl, NS.XML, Attributes.Begin, Attributes.Begin);
+		let baseEnd = this.getAttr(containerEl, NS.XML, Attributes.End, Attributes.End);
+		const rubyTags: RubyTag[] = [];
 
 		const childNodes = Array.from(containerEl.childNodes);
 
@@ -865,6 +872,8 @@ export class TTMLParser {
 
 			if (childRubyAttr === Values.RubyBase) {
 				baseText = this.normalizeText(childEl.textContent, false);
+				baseBegin ||= this.getAttr(childEl, NS.XML, Attributes.Begin, Attributes.Begin);
+				baseEnd ||= this.getAttr(childEl, NS.XML, Attributes.End, Attributes.End);
 			} else if (childRubyAttr === Values.RubyTextContainer) {
 				const textNodes = Array.from(childEl.childNodes);
 				for (const textNode of textNodes) {
@@ -893,11 +902,13 @@ export class TTMLParser {
 						);
 						const text = this.normalizeText(tNode.textContent, false).trim();
 
-						if (text && begin && end) {
+						if (text) {
 							rubyTags.push({
 								text,
-								startTime: this.parseTime(begin),
-								endTime: this.parseTime(end),
+								...(begin && end ? {
+									startTime: this.parseTime(begin),
+									endTime: this.parseTime(end),
+								} : {}),
 							});
 						}
 					}
@@ -909,12 +920,11 @@ export class TTMLParser {
 
 		state.fullText += baseText;
 
-		let startTime = 0;
-		let endTime = 0;
-		if (rubyTags.length > 0) {
-			startTime = Math.min(...rubyTags.map((t) => t.startTime));
-			endTime = Math.max(...rubyTags.map((t) => t.endTime));
-		}
+		const timed = rubyTags.filter((part) => part.startTime !== undefined && part.endTime !== undefined);
+		const startTime = baseBegin ? this.parseTime(baseBegin) :
+			(timed.length ? Math.min(...timed.map((part) => part.startTime!)) : 0);
+		const endTime = baseEnd ? this.parseTime(baseEnd) :
+			Math.max(startTime, ...timed.map((part) => part.endTime!));
 
 		const cleanBaseText = baseText.trim();
 		if (cleanBaseText.length > 0) {
@@ -937,7 +947,7 @@ export class TTMLParser {
 		}
 	}
 
-	private processWordElement(state: IParsedState, el: Element): void {
+	private processWordElement(state: IParsedState, el: Element, annotation: boolean): void {
 		const wBegin = this.getAttr(el, NS.XML, Attributes.Begin, Attributes.Begin);
 		const wEnd = this.getAttr(el, NS.XML, Attributes.End, Attributes.End);
 
@@ -963,12 +973,19 @@ export class TTMLParser {
 			}
 		}
 
-		const rawWText = el.textContent || "";
-		const normalizedWText = this.normalizeText(rawWText, false);
+		let hasExplicitBreak = false;
+		const rawWText = Array.from(el.childNodes, node => {
+			if (node.nodeType === NodeType.ELEMENT_NODE && (node as Element).localName === "br") {
+				hasExplicitBreak = true;
+				return "\n";
+			}
+			return node.textContent || "";
+		}).join("");
+		const normalizedWText = this.normalizeReadingText(rawWText);
 
 		state.fullText += normalizedWText;
 
-		if (wBegin && wEnd) {
+		if (annotation || (wBegin && wEnd)) {
 			const isFormatting = rawWText.includes("\n");
 
 			let startsWithSpace = false;
@@ -979,7 +996,7 @@ export class TTMLParser {
 				endsWithSpace = TTMLParser.TRAILING_SPACE_REGEX.test(normalizedWText);
 			}
 
-			const cleanText = normalizedWText.trim();
+			const cleanText = hasExplicitBreak ? normalizedWText.replace(/^ +| +$/g, "") : normalizedWText.trim();
 
 			if (startsWithSpace && state.words.length > 0) {
 				state.words[state.words.length - 1].endsWithSpace = true;
@@ -988,8 +1005,9 @@ export class TTMLParser {
 			if (cleanText.length > 0) {
 				state.words.push({
 					text: cleanText,
-					startTime: this.parseTime(wBegin),
-					endTime: this.parseTime(wEnd),
+					startTime: annotation ? this.parseReadingTime(wBegin, wEnd) : this.parseTime(wBegin),
+					endTime: annotation ? this.parseReadingTime(wEnd, wBegin) : this.parseTime(wEnd),
+					...(annotation && !wBegin && !wEnd ? { untimed: true } : {}),
 					endsWithSpace: endsWithSpace,
 					obscene: isObscene ? true : undefined,
 					emptyBeat,
@@ -998,9 +1016,16 @@ export class TTMLParser {
 		}
 	}
 
-	private parseBackgroundVocal(el: Element): BackgroundVocal {
-		const parsed = this.parseCommonContent(el);
+	private parseReadingTime(value: string | null, other: string | null): number {
+		if (!value && !other) return 0;
+		if (!value || !/^(?:\d+(?:\.\d+)?s|(?:(?:\d+:)?\d+:)?\d+(?:\.\d+)?)$/.test(value.trim())) return NaN;
+		return this.parseTime(value);
+	}
+
+	private parseBackgroundVocal(el: Element, annotation: boolean): BackgroundVocal {
+		const parsed = this.parseCommonContent(el, annotation);
 		const { backgroundVocal, ...bgVocal } = parsed;
+		if (annotation) return bgVocal;
 
 		bgVocal.text = bgVocal.text.replace(/^[(（]+/, "").replace(/[)）]+$/, "");
 
@@ -1020,12 +1045,13 @@ export class TTMLParser {
 
 	private parseInlineSubContent(
 		el: Element,
+		romanization = false,
 	): { main?: SubLyricContent; bg?: SubLyricContent } | null {
 		const lang = this.getAttr(el, NS.XML, Attributes.Lang);
-		const parsed = this.parseCommonContent(el);
+		const parsed = this.parseCommonContent(el, romanization);
 
-		// 内联的音译和翻译不会出现逐字内容，只有 sidecar 里才会有逐字翻译和音译
-		const content = this.extractSubContent(parsed, lang, true);
+		// 内联音译也可以由逐字 span 组成。
+		const content = this.extractSubContent(parsed, lang, !romanization);
 
 		if (content.main || content.bg) {
 			return content;

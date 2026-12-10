@@ -34,17 +34,23 @@ export interface LyricWordBase {
 	word: string;
 }
 
+export type InlinePronunciationAlignment = "centered" | "amll";
+
 export interface LyricWord extends LyricWordBase {
 	/** 单词的音译内容 */
 	romanWord?: string;
 	/** 单词内容是否包含冒犯性的不雅用语 */
 	obscene?: boolean;
 	/** 单词的注音内容 */
-	ruby?: LyricWordBase[];
+	ruby?: (Pick<LyricWordBase, "word"> & Partial<LyricWordBase>)[];
 }
 
 /** 一行歌词，存储多个单词 */
 export interface LyricLine {
+	/** Word timing can be present even when the line contains only one word. */
+	hasWordTiming?: boolean;
+	/** Direction of the original lyric when its reading is displayed as the main text. */
+	sourceRtl?: boolean;
 	/**
 	 * 该行的所有单词
 	 * 如果是 LyRiC 等只能表达一行歌词的格式，这里就只会有一个单词且通常其始末时间和本结构的 `startTime` 和 `endTime` 相同
@@ -60,7 +66,7 @@ export interface LyricLine {
 	endTime: number;
 	/** 该行是否为背景歌词行，当该行歌词的上一句非背景歌词被激活时，这行歌词将会显示出来，注意每个非背景歌词下方只能拥有一个背景歌词 */
 	isBG: boolean;
-	/** 该行是否为对唱歌词行（即歌词行靠右对齐） */
+	/** 该行是否属于对唱的对侧歌手；视觉对齐还取决于歌词的基准方向。 */
 	isDuet: boolean;
 }
 

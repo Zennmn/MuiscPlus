@@ -65,3 +65,51 @@ test('nonduplicate Chinese paraphrases and English translations are retained; pl
   assert.equal(lines[1].translation, '');
   assert.equal(lines[2].translation, 'Moonlight');
 });
+
+test('hide Chinese pronunciation removes Mandarin readings and preserves labeled or recognizable Jyutping', () => {
+  const settings = { displayMode: 'both', hideChinesePronunciation: true };
+  const input = (reading, romanizationLanguage) => ({
+    type: 'Word', metadata: { language: 'zh-Hant' }, data: [{
+      text: '香港', startTime: 1, endTime: 3, translation: { lang: 'en', text: 'Hong Kong' },
+      romanizationLanguage, syllabus: [
+        { text: '香', romanizedText: reading[0], time: 1000, duration: 1000 },
+        { text: '港', romanizedText: reading[1], time: 2000, duration: 1000 },
+      ],
+    }],
+  });
+  const mandarin = input(['xiang ', 'gang'], 'cmn-Latn');
+  const [hidden] = convertLyrics(mandarin, settings);
+  assert.deepEqual(hidden.words.map(w => [w.word, w.romanWord, w.startTime, w.endTime]),
+    [['香', '', 1000, 2000], ['港', '', 2000, 3000]]);
+  assert.equal(hidden.translatedLyric, 'Hong Kong');
+  assert.equal(convertLyrics(mandarin, { ...settings, largerTextMode: 'romanization' })[0].romanLyric, '');
+  assert.deepEqual(convertLyrics(mandarin, { displayMode: 'both' })[0].words.map(w => w.romanWord), ['xiang ', 'gang']);
+
+  for (const [reading, tag] of [
+    [['hoeng ', 'gong'], 'zh-Latn-jyutping'],
+    [['hoeng1 ', 'gong2'], undefined],
+    [['hoeng ', 'gong'], undefined],
+  ]) {
+    assert.deepEqual(convertLyrics(input(reading, tag), settings)[0].words.map(w => w.romanWord), reading);
+  }
+});
+
+test('pronunciation and translation deduplication normalize spaces and case in timed and plain lyrics', () => {
+  const lyrics = { type: 'Word', metadata: { language: 'ja' }, data: [
+    { text: 'Good night', romanizedText: 'GOODNIGHT', syllabus: [
+      { text: 'Good night', romanizedText: 'Goodnight', time: 1000, duration: 1000 },
+    ] },
+    { text: 'Baby', syllabus: [{ text: 'Baby', romanizedText: 'baby', time: 2000, duration: 1000 }] },
+    { text: '夜', romanizedText: 'yoru', translation: { lang: 'ja', text: ' 夜 ' } },
+    { text: 'Привет мир', translatedText: ' ПРИВЕТ\tмир ' },
+    { text: 'Good night', translatedText: 'Goodnight' },
+  ] };
+  const settings = { displayMode: 'both', hidePhoneticDup: true };
+  const lines = convertLyrics(lyrics, settings);
+  assert.equal(lines[0].romanLyric, '');
+  assert.equal(lines[0].words[0].romanWord, '');
+  assert.equal(lines[1].words[0].romanWord, '');
+  assert.equal(lines[2].romanLyric, 'yoru');
+  assert.deepEqual(getPlainLyrics(lyrics, settings).map(line => line.translation), ['', '', '', '', 'Goodnight']);
+  assert.equal(convertLyrics(lyrics, { displayMode: 'both' })[0].words[0].romanWord, 'Goodnight');
+});

@@ -32,7 +32,8 @@ export class SettingsManager {
       'appleMusicLyricsProviderOrder': defaults.appleMusicLyricsProviderOrder,
       'appleMusicLyricsFallbackOrder': defaults.appleMusicLyricsFallbackOrder,
       'appleMusicLyricsFallbackOrderVersion': 0,
-      'cacheStrategy': defaults.cacheStrategy
+      'cacheStrategy': defaults.cacheStrategy,
+      'inlinePronunciationAlignment': defaults.inlinePronunciationAlignment
     });
     const version = Number(settings.appleMusicLyricsFallbackOrderVersion);
     if (!Number.isFinite(version) || version < FALLBACK_LYRICS_ORDER_VERSION) {
@@ -56,6 +57,7 @@ export class SettingsManager {
       'cacheStrategy': defaults.cacheStrategy,
       'translationProvider': defaults.translationProvider || PROVIDERS.GOOGLE,
       'romanizationProvider': defaults.romanizationProvider || PROVIDERS.OFFLINE,
+      'hideChinesePronunciation': defaults.hideChinesePronunciation,
       'transliterationTargetScript': defaults.transliterationTargetScript,
       'geminiApiKey': defaults.geminiApiKey,
       'geminiModel': defaults.geminiModel,
@@ -70,6 +72,7 @@ export class SettingsManager {
       'customLLMBaseUrl': defaults.customLLMBaseUrl,
       'customLLMApiKey': defaults.customLLMApiKey,
       'customLLMModel': defaults.customLLMModel,
+      'customLLMHeaders': defaults.customLLMHeaders,
       'llmThinkingEnabled': defaults.llmThinkingEnabled,
       'llmThinkingEffort': defaults.llmThinkingEffort,
       'llmThinkingFormat': defaults.llmThinkingFormat,

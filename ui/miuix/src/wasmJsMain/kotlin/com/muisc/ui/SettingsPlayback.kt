@@ -227,6 +227,24 @@ fun LazyListScope.PlaybackSection(
                 onSelected = { actions.set("largerTextMode", it) },
             )
             SettingsDivider()
+            val inlinePronunciationChoices = remember(tr) {
+                listOf(
+                    Choice("centered", tr("optionPronunciationCentered", "Centered")),
+                    Choice("amll", tr("optionPronunciationWordStart", "Word start")),
+                )
+            }
+            ChoiceSetting(
+                backdrop = backdrop,
+                title = tr("labelInlinePronunciationAlignment", "Inline pronunciation alignment"),
+                description = tr(
+                    "descInlinePronunciationAlignment",
+                    "Choose how pronunciation is aligned with each lyric word.",
+                ),
+                value = state.value("inlinePronunciationAlignment"),
+                choices = inlinePronunciationChoices,
+                onSelected = { actions.set("inlinePronunciationAlignment", it) },
+            )
+            SettingsDivider()
             ToggleSetting(
                 title = tr("settingHideLatinPronunciation", "Hide Latin pronunciation"),
                 description = tr(
@@ -235,6 +253,16 @@ fun LazyListScope.PlaybackSection(
                 ),
                 checked = state.enabled("hidePhoneticDup", true),
                 onCheckedChange = { actions.set("hidePhoneticDup", it.toString()) },
+            )
+            SettingsDivider()
+            ToggleSetting(
+                title = tr("settingHideChinesePronunciation", "Hide Chinese pronunciation"),
+                description = tr(
+                    "descHideChinesePronunciation",
+                    "Hide Chinese phonetic guides while keeping Cantonese Jyutping.",
+                ),
+                checked = state.enabled("hideChinesePronunciation", false),
+                onCheckedChange = { actions.set("hideChinesePronunciation", it.toString()) },
             )
             SettingsDivider()
             ToggleSetting(

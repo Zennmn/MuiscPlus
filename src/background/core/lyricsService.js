@@ -109,7 +109,7 @@ export class LyricsService {
       const settings = await SettingsManager.getLyricsSettings();
       const order = normalizeAppleLyricsOrder(settings.appleMusicLyricsProviderOrder);
       const fallbackOrder = normalizeFallbackLyricsOrder(settings.appleMusicLyricsFallbackOrder);
-      const orderKey = `${order.join(',')}|fallback-v2:${fallbackOrder.join(',')}`;
+      const orderKey = `${order.join(',')}|ttml-readings-v2|fallback-v2:${fallbackOrder.join(',')}`;
       const sourceOptions = { cacheResults: settings.cacheStrategy !== 'none', fallbackOrder };
       const preferenceKey = `lyplusApplePlayerProvider_${songInfo.appleId}`;
       if (resetToAuto) await SettingsManager.set({ [preferenceKey]: 'auto' });

@@ -14,7 +14,7 @@ export interface AmllLyricWord extends LyricWordBase {
 	/** 单词的空拍数量，一般只用于方便歌词打轴 */
 	emptyBeat?: number;
 	/** 单词的注音内容 */
-	ruby?: LyricWordBase[];
+	ruby?: (Pick<LyricWordBase, "word"> & Partial<LyricWordBase>)[];
 }
 
 /** 一个歌词单词 */
@@ -43,6 +43,7 @@ export interface AmllLyricLine {
 	 * 该行的音译
 	 */
 	romanLyric: string;
+	romanizationLanguage?: string;
 	/**
 	 * 该行是否为背景歌词行
 	 */

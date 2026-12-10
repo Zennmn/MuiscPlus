@@ -123,8 +123,10 @@ export class LyricDataManager {
 		let checkDuet = false;
 
 		for (const line of this.processedLines) {
-			if (line.words.length > 1) checkNonDynamic = false;
-			if (line.isDuet) checkDuet = true;
+			if (line.hasWordTiming || line.words.length > 1 || line.words.some((word) => word.ruby?.length || word.romanWord?.trim())) {
+				checkNonDynamic = false;
+			}
+			if (line.isDuet && !line.isBG) checkDuet = true;
 
 			for (const word of line.words) {
 				this.applyMask(word);

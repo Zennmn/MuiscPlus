@@ -12,6 +12,8 @@ function browserContext() {
     navigator: { userAgent: 'Chrome', language: 'en-US' },
     localStorage: { getItem: () => null, setItem() {}, removeItem() {} },
     document: {
+      currentScript: { tagName: 'SCRIPT', src: 'chrome-extension://test/src/vendor/amll-player/player.js' },
+      baseURI: 'chrome-extension://test/src/player-frame/index.html',
       documentElement: { lang: 'en-US', style: {} }, body: {},
       createElement: () => ({
         style: {}, getContext: () => null,

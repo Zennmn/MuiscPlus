@@ -454,6 +454,7 @@ fun rememberTranslationSection(
     val customLLMBaseUrl = rememberSyncedString(state, "customLLMBaseUrl")
     val customLLMApiKey = rememberSyncedString(state, "customLLMApiKey")
     val customLLMModel = rememberSyncedString(state, "customLLMModel")
+    val customLLMHeaders = rememberSyncedString(state, "customLLMHeaders")
     val deeplApiKey = rememberSyncedString(state, "deeplApiKey")
     val overrideTranslationPrompt = rememberSyncedBoolean(state, "overrideGeminiPrompt", false)
     val translationPrompt = rememberSyncedString(state, "customGeminiPrompt")
@@ -467,7 +468,7 @@ fun rememberTranslationSection(
     val translationGemini = translationProvider == "gemini"
     val translationOpenRouter = translationProvider == "openrouter"
     val translationCustomLLM = translationProvider == "customllm"
-    val translationAI = translationGemini || translationOpenRouter
+    val translationAI = translationProvider in AIScriptProviders
     val romanizationGemini = romanizationProvider == "gemini"
     val romanizationOpenRouter = romanizationProvider == "openrouter"
     val romanizationCustomLLM = romanizationProvider == "customllm"
@@ -717,6 +718,17 @@ fun rememberTranslationSection(
                         },
                         placeholder = "model-id",
                     )
+                    LabeledTextField(
+                        title = tr("labelCustomLLMHeaders", "Custom request headers"),
+                        summary = tr("descCustomLLMHeaders", "For translation, transliteration, and connection tests. Enter one Name: value pair per line."),
+                        value = customLLMHeaders.value,
+                        onValueChange = {
+                            customLLMHeaders.value = it
+                            actions.set("customLLMHeaders", it)
+                        },
+                        placeholder = "X-Example: value",
+                        multiline = true,
+                    )
                     Column(
                         modifier = Modifier.fillMaxWidth().padding(16.dp),
                         verticalArrangement = Arrangement.spacedBy(10.dp),
@@ -733,6 +745,7 @@ fun rememberTranslationSection(
                                         baseUrl = customLLMBaseUrl.value,
                                         apiKey = customLLMApiKey.value,
                                         model = customLLMModel.value,
+                                        headers = customLLMHeaders.value,
                                         thinkingFormat = thinkingFormat,
                                         thinkingEnabled = thinkingEnabled.value,
                                         thinkingEffort = thinkingEffort,
@@ -859,7 +872,7 @@ fun rememberTranslationSection(
                             title = tr("settingOverrideAIPrompt", "Override AI Translation Prompt"),
                             summary = tr(
                                 "descOverrideAIPrompt",
-                                "Use a custom prompt for Gemini/OpenRouter translations. Use {targetLang} and {lyrics} placeholders.",
+                                "Add custom instructions for AI translations. Use {targetLang} and {lyrics} placeholders.",
                             ),
                             checked = overrideTranslationPrompt.value,
                             onCheckedChange = {
@@ -1180,6 +1193,7 @@ private fun customLLMTestPayload(
     baseUrl: String,
     apiKey: String,
     model: String,
+    headers: String,
     thinkingFormat: String,
     thinkingEnabled: Boolean,
     thinkingEffort: String,
@@ -1187,6 +1201,7 @@ private fun customLLMTestPayload(
     "\"customLLMBaseUrl\":" + jsonString(baseUrl) + "," +
     "\"customLLMApiKey\":" + jsonString(apiKey) + "," +
     "\"customLLMModel\":" + jsonString(model) + "," +
+    "\"customLLMHeaders\":" + jsonString(headers) + "," +
     "\"llmThinkingFormat\":" + jsonString(thinkingFormat) + "," +
     "\"llmThinkingEnabled\":" + thinkingEnabled.toString() + "," +
     "\"llmThinkingEffort\":" + jsonString(thinkingEffort) +

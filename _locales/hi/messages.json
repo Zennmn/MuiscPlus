@@ -383,7 +383,7 @@
     "description": "Toggle label"
   },
   "descOverrideAIPrompt": {
-    "message": "Gemini/OpenRouter अनुवाद के लिए कस्टम प्रॉम्प्ट का उपयोग करें। {targetLang} और {lyrics} का उपयोग करें।",
+    "message": "AI अनुवाद के लिए अपने निर्देश जोड़ें। {targetLang} और {lyrics} का उपयोग करें।",
     "description": "Description"
   },
   "labelCustomAIPrompt": {
@@ -425,6 +425,24 @@
   "descLargerTextMode": {
     "message": "चुनें कि टेक्स्ट का कौन सा भाग बड़ा दिखना चाहिए।",
     "description": "Description"
+  },
+  "labelInlinePronunciationAlignment": {
+    "message": "शब्दों के साथ उच्चारण का संरेखण"
+  },
+  "descInlinePronunciationAlignment": {
+    "message": "चुनें कि उच्चारण गीत के हर शब्द के साथ कैसे संरेखित हो।"
+  },
+  "optionPronunciationCentered": {
+    "message": "बीच में"
+  },
+  "optionPronunciationWordStart": {
+    "message": "शब्द की शुरुआत में"
+  },
+  "settingHideChinesePronunciation": {
+    "message": "चीनी उच्चारण छिपाएँ"
+  },
+  "descHideChinesePronunciation": {
+    "message": "चीनी उच्चारण संकेत छिपाएँ और कैंटोनीज़ ज्युटपिंग बनाए रखें।"
   },
   "settingHideLatinPronunciation": {
     "message": "लैटिन उच्चारण छिपाएं",
@@ -1231,6 +1249,12 @@
   },
   "descCustomLLMKey": {
     "message": "Stored locally and sent only to your configured API address. Leave blank if no key is needed."
+  },
+  "labelCustomLLMHeaders": {
+    "message": "कस्टम अनुरोध हेडर"
+  },
+  "descCustomLLMHeaders": {
+    "message": "अनुवाद, लिप्यंतरण और कनेक्शन परीक्षणों के लिए। हर पंक्ति में एक नाम: मान जोड़ी डालें।"
   },
   "labelCustomLLMModel": {
     "message": "Model name"

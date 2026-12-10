@@ -2,6 +2,46 @@ import styles from "#styles/lyric-player.module.css";
 import { clampPositive } from "./clamp.ts";
 import { type ChildNodeInfo, calcBalancedBreaks } from "./lyric-line-break.ts";
 import { getTextAutospaceOffsets } from "./text-autospace.ts";
+import type { SweepBand } from "#lyric/dom/animation/mask/types.ts";
+
+/** Use text rects so padding for the glow does not count toward a wrapped word's width. */
+export function getLyricTextRects(element: HTMLElement, range: Range): DOMRect[] {
+	const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT);
+	const rects: DOMRect[] = [];
+	for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+		const text = node.textContent ?? "";
+		if (!text.trim()) continue;
+		range.setStart(node, text.length - text.trimStart().length);
+		range.setEnd(node, text.trimEnd().length);
+		for (const rect of range.getClientRects()) {
+			if (rect.width > 0 && rect.height > 0) rects.push(rect);
+		}
+	}
+	return rects;
+}
+
+/** Group bidi runs on the same row, then partition the mask vertically at row boundaries. */
+export function getVisualSweepBands(rects: DOMRect[], box: DOMRect): SweepBand[] {
+	const rows: { left: number; right: number; top: number; bottom: number }[] = [];
+	for (const rect of rects.sort((a, b) => a.top - b.top)) {
+		const row = rows.at(-1);
+		if (row && rect.top < (row.top + row.bottom) / 2) {
+			row.left = Math.min(row.left, rect.left);
+			row.right = Math.max(row.right, rect.right);
+			row.bottom = Math.max(row.bottom, rect.bottom);
+		} else {
+			rows.push({ left: rect.left, right: rect.right, top: rect.top, bottom: rect.bottom });
+		}
+	}
+	let top = 0;
+	return rows.map((row, index) => {
+		const next = rows[index + 1];
+		const bottom = next ? (row.bottom + next.top) / 2 - box.top : box.height;
+		const band = { left: row.left - box.left, width: row.right - row.left, top, height: bottom - top };
+		top = bottom;
+		return band;
+	});
+}
 
 /** Render spacing without adding characters or timed lyric words. */
 export function appendTextWithAutospace(
@@ -79,6 +119,8 @@ export class LineBalancer {
 		const containerWidth = this.computeContainerWidth(computedStyle);
 
 		if (containerWidth <= 0) return;
+		// Authored breaks already define the layout. Keep them for visual sweep projection.
+		if (/[\r\n]/.test(this.mainElement.textContent ?? "")) return;
 
 		if (isNonDynamic) {
 			this.balanceNonDynamicLineBreaks(

@@ -4,9 +4,12 @@ import { LyricLineBase } from "#lyric/base/line.ts";
 import styles from "#styles/lyric-player.module.css";
 import { clampPositive } from "#utils/clamp.ts";
 import { isCJK } from "#utils/is-cjk.ts";
+import { startsRtl } from "#utils/lyric-alignment.ts";
 import {
 	appendTextWithAutospace,
+	getLyricTextRects,
 	getMeasurementContext,
+	getVisualSweepBands,
 	LineBalancer,
 } from "#utils/line-balancer.ts";
 import { chunkAndSplitLyricWords } from "#utils/lyric-split-words.ts";
@@ -23,6 +26,8 @@ import {
 	createLineMaskAnimator,
 	type LineMaskAnimator,
 } from "./animation/index.ts";
+import type { MaskTarget, MaskTargetWord, SweepPosition } from "./animation/mask/types.ts";
+import { timeRubySegments } from "./animation/mask/utils.ts";
 import { LineBrightness } from "./line-brightness.ts";
 
 // 标点不属于“文字”。只按文字对齐时，首尾标点都要从参考宽度里剔除，
@@ -59,18 +64,10 @@ function measureTextWidth(
 		ctx.letterSpacing =
 			style.letterSpacing !== "normal" ? style.letterSpacing : "0px";
 	}
-	return ctx.measureText(text).width;
-}
-
-function getLayoutLeft(element: HTMLElement): number {
-	let left = 0;
-	let node: HTMLElement | null = element;
-	while (node) {
-		left += node.offsetLeft;
-		const parent: Element | null = node.offsetParent;
-		node = parent instanceof HTMLElement ? parent : null;
+	if ("wordSpacing" in ctx) {
+		ctx.wordSpacing = style.wordSpacing !== "normal" ? style.wordSpacing : "0px";
 	}
-	return left;
+	return ctx.measureText(text).width;
 }
 
 interface RealWord extends LyricWord {
@@ -78,22 +75,23 @@ interface RealWord extends LyricWord {
 	maskElement: HTMLSpanElement;
 	subElements: HTMLSpanElement[];
 	elementAnimations: Animation[];
-	maskWidth: number;
-	textLeft: number;
-	characterWidths?: number[];
-	textElement?: HTMLSpanElement;
 	rubyElement?: HTMLSpanElement;
-	width: number;
-	height: number;
-	shouldEmphasize: boolean;
-	/** 行内音译元素，包括用于对齐同一行的空白占位。 */
 	romanElement?: HTMLSpanElement;
-	reading?: { element: HTMLSpanElement; width: number; height: number };
+	readingElement?: HTMLSpanElement;
+	shouldEmphasize: boolean;
 }
 
 export class LyricLineEl extends LyricLineBase {
 	private readonly element: HTMLElement = document.createElement("div");
+	private readonly bodyElement = document.createElement("div");
 	private splittedWords: RealWord[] = [];
+	private detachedReading?: HTMLDivElement;
+	private readingWords: { word: LyricWord; element: HTMLSpanElement }[] = [];
+	private inlineReading = false;
+	private layoutKey = "";
+	private readonly rtl: boolean;
+	private readonly mixedDirection: boolean;
+	readonly alignRight: boolean;
 	// 标记是否已经构建了行内的实际 DOM（单词与动画等）
 	private built = false;
 	private enableTextAutospace = false;
@@ -142,15 +140,25 @@ export class LyricLineEl extends LyricLineBase {
 			(word) => (word.ruby?.length ?? 0) > 0,
 		);
 		this.lineHasRomanWords = this.lyricLine.words.some(
-			(word) => (word.romanWord?.trim().length ?? 0) > 0,
+			(word) => !!word.romanWord?.replace(/\u200b/g, "").trim(),
 		);
 		this.element.setAttribute("class", styles.lyricLine);
 		if (this.lyricLine.isBG) {
 			this.element.classList.add(styles.lyricBgLine);
 		}
-		if (this.lyricLine.isDuet) {
-			this.element.classList.add(styles.lyricDuetLine);
-		}
+		const displayedText = this.lyricLine.words.map((word) => word.word).join("");
+		this.rtl = startsRtl(displayedText, this.lyricLine.sourceRtl);
+		this.mixedDirection = [...displayedText.matchAll(/\p{L}/gu)].some(
+			([letter]) => startsRtl(letter) !== this.rtl,
+		);
+		this.alignRight = (this.lyricLine.sourceRtl ?? this.rtl) !== this.lyricLine.isDuet;
+		this.element.classList.toggle(styles.lyricRightAligned, this.alignRight);
+		this.bodyElement.className = styles.lyricBody;
+		this.bodyElement.dir = this.rtl ? "rtl" : "ltr";
+		this.element.classList.toggle(
+			styles.romanStartAligned,
+			this.lyricPlayer.getInlinePronunciationAlignment() === "amll",
+		);
 		this.element.appendChild(document.createElement("div")); // 歌词行
 		this.element.appendChild(document.createElement("div")); // 翻译行
 		this.element.appendChild(document.createElement("div")); // 音译行
@@ -158,6 +166,7 @@ export class LyricLineEl extends LyricLineBase {
 		const trans = this.element.children[1] as HTMLDivElement;
 		const roman = this.element.children[2] as HTMLDivElement;
 		main.setAttribute("class", styles.lyricMainLine);
+		main.appendChild(this.bodyElement);
 		this.brightness = new LineBrightness(
 			main,
 			!this.lyricPlayer._getIsNonDynamic(),
@@ -165,7 +174,7 @@ export class LyricLineEl extends LyricLineBase {
 		trans.setAttribute("class", styles.lyricSubLine);
 		roman.setAttribute("class", styles.lyricSubLine);
 		if (LyricLineBase.wordSegmenter) {
-			this.balancer = new LineBalancer(main, () => this.enableTextAutospace);
+			this.balancer = new LineBalancer(this.bodyElement, () => this.enableTextAutospace);
 		}
 		// 延迟构建具体行内容，进入可视区（含 overscan）时再构建
 		this.rebuildStyle();
@@ -187,7 +196,7 @@ export class LyricLineEl extends LyricLineBase {
 		for (const word of this.splittedWords) {
 			for (const a of word.elementAnimations) {
 				a.currentTime = relativeTime;
-				a.playbackRate = 1;
+				a.playbackRate = this.lyricPlayer.getLyricPlaybackRate();
 
 				const timing = a.effect?.getComputedTiming();
 				const endTime =
@@ -197,6 +206,7 @@ export class LyricLineEl extends LyricLineBase {
 			}
 		}
 
+		this.maskAnimator?.setPlaybackRate(this.lyricPlayer.getLyricPlaybackRate());
 		this.maskAnimator?.setCurrentTime(relativeTime, shouldPlay);
 
 		main.classList.add(styles.active);
@@ -225,25 +235,47 @@ export class LyricLineEl extends LyricLineBase {
 		main.classList.remove(styles.active);
 	}
 
-	private lastWord?: RealWord;
+	setPlaybackRate(rate: number): void {
+		if (!this.isEnabled) return;
+		this.maskAnimator?.setPlaybackRate(rate);
+		for (const { elementAnimations } of this.splittedWords) {
+			for (const animation of elementAnimations) {
+				if (
+					animation.playState === "finished" ||
+					animation.playState === "paused" ||
+					animation.playState === "idle" ||
+					animation.pending
+				) {
+					continue;
+				}
+				const timing = animation.effect?.getComputedTiming();
+				if (timing) {
+					const endTime = Number(timing.delay ?? 0) + Number(timing.duration ?? 0);
+					if (Number.isFinite(endTime) && Number(animation.currentTime) >= endTime) continue;
+				}
+				const current = animation.playbackRate ?? 1;
+				if (current !== rate && (rate === 1 || Math.abs(current - rate) >= 0.01)) {
+					animation.updatePlaybackRate(rate);
+				}
+			}
+		}
+	}
+
+	setInlinePronunciationAlignment(startAligned: boolean): void {
+		this.element.classList.toggle(styles.romanStartAligned, startAligned);
+		if (this.built && this.inlineReading && !this.detachedReading) this.updateMaskImageSync();
+	}
 
 	async resume(): Promise<void> {
 		if (!this.isEnabled) return;
+		const rate = this.lyricPlayer.getLyricPlaybackRate?.() ?? 1;
 		for (const word of this.splittedWords) {
 			for (const a of word.elementAnimations) {
-				if (
-					!this.lastWord ||
-					this.splittedWords.indexOf(this.lastWord) <
-						this.splittedWords.indexOf(word)
-				) {
-					const timing = a.effect?.getComputedTiming();
-					const endTime =
-						Number(timing?.delay ?? 0) + Number(timing?.duration ?? 0);
-					if (
-						a.playState !== "finished" &&
-						((a.currentTime as number) || 0) < endTime
-					)
-						a.play();
+				const timing = a.effect?.getComputedTiming();
+				const endTime = Number(timing?.delay ?? 0) + Number(timing?.duration ?? 0);
+				if (a.playState !== "finished" && Number(a.currentTime) < endTime) {
+					if ((a.playbackRate ?? rate) !== rate) a.playbackRate = rate;
+					a.play();
 				}
 			}
 		}
@@ -294,49 +326,78 @@ export class LyricLineEl extends LyricLineBase {
 	override rebuildElement(): void {
 		this.enableTextAutospace = this.lyricPlayer.getEnableTextAutospace();
 		this.disposeElements();
-		const main = this.element.children[0] as HTMLDivElement;
 		const trans = this.element.children[1] as HTMLDivElement;
 		const roman = this.element.children[2] as HTMLDivElement;
-		// 非动态歌词，直接渲染整行与副行
+		trans.textContent = this.lyricLine.translatedLyric;
+		trans.dir = startsRtl(this.lyricLine.translatedLyric) ? "rtl" : "ltr";
+		roman.textContent = this.lyricLine.romanLyric;
+		roman.dir = startsRtl(this.lyricLine.romanLyric) ? "rtl" : "ltr";
 		if (this.lyricPlayer._getIsNonDynamic()) {
-			main.replaceChildren();
 			appendTextWithAutospace(
-				main,
-				this.lyricLine.words.map((w) => w.word).join(""),
+				this.bodyElement,
+				this.lyricLine.words.map((word) => word.word).join(""),
 				false,
 				this.enableTextAutospace,
 			);
-			this.setSubLinesText(trans, roman);
-			this.syncMaskAfterRebuild();
-			return;
 		}
-
-		const chunkedWords = chunkAndSplitLyricWords(this.lyricLine.words);
-		main.innerHTML = "";
-
-		let previousText = "";
-		for (const chunk of chunkedWords) {
-			previousText = this.buildWord(chunk, main, previousText);
-		}
-
-		this.setSubLinesText(trans, roman);
-		this.syncMaskAfterRebuild();
-	}
-
-	/**
-	 * 元素重建后重新同步遮罩
-	 *
-	 * 重建操作会释放原有遮罩。若此时元素已挂载则立刻重新构建，未挂载的行则留待
-	 * {@link show} 进入渲染范围时处理，避免对不可见元素执行无效测量。
-	 */
-	private syncMaskAfterRebuild(): void {
 		if (this.element.isConnected) this.updateMaskImageSync();
 	}
 
-	/** 设置翻译与音译行文本 */
-	private setSubLinesText(trans: HTMLDivElement, roman: HTMLDivElement) {
-		trans.textContent = this.lyricLine.translatedLyric;
-		roman.textContent = this.lyricLine.romanLyric;
+	private layoutDynamicWords(width: number, style: CSSStyleDeclaration): void {
+		const key = [
+			width, style.fontFamily, style.fontSize, style.fontWeight,
+			style.letterSpacing, style.wordSpacing,
+		].join("|");
+		if (key === this.layoutKey) return;
+		this.layoutKey = key;
+		const keepWhole = new Set(this.lyricLine.words.filter(({ word }) => {
+			const text = word.trim();
+			return /[\r\n]/.test(text) || measureTextWidth(style, text) > width;
+		}));
+
+		this.buildDynamicWords(this.lineHasRomanWords, keepWhole);
+		if (!this.lineHasRomanWords) return;
+
+		this.bodyElement.classList.add(styles.measureNaturalWidth);
+		const tooWide = [...this.bodyElement.querySelectorAll(`.${styles.emphasizeWrapper}`)]
+			.some((column) => {
+				const margin = Number.parseFloat(getComputedStyle(column).marginInlineStart) || 0;
+				return column.getBoundingClientRect().width + margin > width + 0.5;
+			});
+		this.bodyElement.classList.remove(styles.measureNaturalWidth);
+		const hasInternalBreak = this.splittedWords.some((word) =>
+			/[\r\n]/.test(word.word) || /[\r\n]/.test(word.romanWord?.trim() ?? ""),
+		);
+		if (!tooWide && !hasInternalBreak) return;
+
+		this.buildDynamicWords(false, keepWhole);
+		const row = document.createElement("div");
+		row.className = styles.timedReadingLine;
+		let readingText = "";
+		for (const word of this.lyricLine.words) {
+			const reading = word.romanWord?.trim();
+			if (!reading?.replace(/\u200b/g, "").trim()) continue;
+			if (readingText) row.append(" ");
+			readingText += reading;
+			const element = document.createElement("span");
+			element.className = styles.timedReadingWord;
+			element.dir = startsRtl(reading) ? "rtl" : "ltr";
+			element.textContent = reading;
+			row.appendChild(element);
+			this.readingWords.push({ word, element });
+		}
+		row.dir = startsRtl(readingText) ? "rtl" : "ltr";
+		this.detachedReading = row;
+		this.bodyElement.after(row);
+	}
+
+	private buildDynamicWords(showReading: boolean, keepWhole: ReadonlySet<LyricWord>): void {
+		this.clearWords();
+		this.inlineReading = showReading;
+		let previousText = "";
+		for (const chunk of chunkAndSplitLyricWords(this.lyricLine.words, showReading, keepWhole)) {
+			previousText = this.buildWord(chunk, this.bodyElement, previousText);
+		}
 	}
 
 	private getRubyCharCount(word: LyricWord) {
@@ -357,142 +418,92 @@ export class LyricLineEl extends LyricLineBase {
 		shouldEmphasize: boolean,
 		floatWord: LyricWord = word,
 	): RealWord {
-		const mainWordEl = document.createElement("span");
+		const mainElement = document.createElement("span");
+		mainElement.className = styles.timedWord;
+		const maskElement = document.createElement("span");
+		maskElement.className = styles.romanMainMask;
 		const subElements: HTMLSpanElement[] = [];
-		const romanWord = word.romanWord?.trim() ?? "";
-		const maskElement = romanWord ? document.createElement("span") : mainWordEl;
-		if (romanWord) {
-			maskElement.classList.add(styles.romanMainMask);
-			mainWordEl.appendChild(maskElement);
-		}
-		const displayWord = word.word;
-		const trimmedWord = displayWord.trim();
-		// Keep the reading centered over the whole text while lifting its characters separately.
-		const characters =
-			shouldEmphasize || (romanWord && trimmedWord.length > 1 && isCJK(trimmedWord))
-				? Array.from(textGraphemes(trimmedWord))
-				: [];
-		const sweepFloat = !shouldEmphasize && characters.length > 1;
-		let textElement: HTMLSpanElement | undefined;
+		const displayWord = word.word.trim();
+		const reading = word.romanWord?.trim() ?? "";
+		mainElement.dir = startsRtl(displayWord, this.rtl) ? "rtl" : "ltr";
+		maskElement.dir = mainElement.dir;
 		let rubyElement: HTMLSpanElement | undefined;
 		let romanElement: HTMLSpanElement | undefined;
-		let reading: RealWord["reading"];
-		let floatElement = mainWordEl;
-		const wordContainer = this.lineHasRubyWords
-			? document.createElement("span")
-			: mainWordEl;
-		const wordTextContainer = this.lineHasRubyWords
-			? document.createElement("span")
-			: maskElement;
+		let readingElement: HTMLSpanElement | undefined;
 
 		if (this.lineHasRubyWords) {
-			const rubyWordEl = document.createElement("span");
-			rubyElement = rubyWordEl;
-			const rubySegments = this.getRubySegments(word);
-			for (const ruby of rubySegments) {
-				const rubyPartEl = document.createElement("span");
-				rubyPartEl.textContent = ruby.word;
-				rubyPartEl.dataset.startTime = String(ruby.startTime);
-				rubyPartEl.dataset.endTime = String(ruby.endTime);
-				rubyWordEl.appendChild(rubyPartEl);
+			const body = document.createElement("span");
+			body.className = styles.wordWithRuby;
+			rubyElement = document.createElement("span");
+			rubyElement.className = styles.rubyWord;
+			const rubyParts = this.getRubySegments(word);
+			rubyElement.dir = startsRtl(rubyParts.map(({ word }) => word).join("")) ? "rtl" : "ltr";
+			for (const part of rubyParts) {
+				const element = document.createElement("span");
+				element.textContent = part.word;
+				rubyElement.appendChild(element);
 			}
-			rubyWordEl.classList.add(styles.rubyWord);
-			mainWordEl.classList.add(styles.wordWithRuby);
-			wordContainer.classList.add(styles.wordBody);
-			wordTextContainer.classList.add(styles.rubyBaseWord);
-			wordContainer.appendChild(wordTextContainer);
-			maskElement.appendChild(rubyWordEl);
-			maskElement.appendChild(wordContainer);
+			body.append(rubyElement, maskElement);
+			mainElement.appendChild(body);
+		} else {
+			mainElement.appendChild(maskElement);
 		}
 
+		const sweepFloat = !shouldEmphasize && this.inlineReading &&
+			reading.length > 0 && displayWord.length > 1 && isCJK(displayWord.replace(/\s/g, ""));
 		if (shouldEmphasize || sweepFloat) {
-			if (shouldEmphasize) mainWordEl.classList.add(styles.emphasize);
-			// Regular romanized words already have one text wrapper for centering.
-			const textEl = sweepFloat ? document.createElement("span") : wordTextContainer;
+			if (shouldEmphasize) mainElement.classList.add(styles.emphasize);
 			const offsets = new Set(
-				this.enableTextAutospace ? getTextAutospaceOffsets(trimmedWord) : [],
+				this.enableTextAutospace ? getTextAutospaceOffsets(displayWord) : [],
 			);
-			for (const { segment, index } of characters) {
-				const charEl = document.createElement("span");
-				charEl.textContent = segment;
-				if (offsets.has(index)) {
-					charEl.classList.add(styles.textAutospaceBefore);
+			for (const { segment, index } of textGraphemes(displayWord)) {
+				if (!segment.trim()) {
+					maskElement.append(segment);
+					continue;
 				}
-				subElements.push(charEl);
-				textEl.appendChild(charEl);
-			}
-			if (sweepFloat) {
-				textElement = textEl;
-				wordTextContainer.appendChild(textEl);
+				const char = document.createElement("span");
+				char.className = styles.wordCharacter;
+				char.textContent = segment;
+				if (offsets.has(index)) char.classList.add(styles.textAutospaceBefore);
+				subElements.push(char);
+				maskElement.appendChild(char);
 			}
 		} else {
-			if (this.lineHasRomanWords) {
-				const wordEl = document.createElement("span");
-				appendTextWithAutospace(
-					wordEl,
-					displayWord.trim(),
-					false,
-					this.enableTextAutospace,
-				);
-				wordTextContainer.appendChild(wordEl);
-				textElement = wordEl;
-				if (romanWord) floatElement = wordEl;
-			} else if (romanWord.length === 0) {
-				appendTextWithAutospace(
-					wordTextContainer,
-					displayWord.trim(),
-					false,
-					this.enableTextAutospace,
-				);
-			}
+			appendTextWithAutospace(maskElement, displayWord, false, this.enableTextAutospace);
 		}
 
-		if (this.lineHasRomanWords) {
-			const romanWordEl = document.createElement("span");
-			romanWordEl.classList.add(styles.romanWord);
-			if (romanWord) {
-				const readingEl = document.createElement("span");
-				readingEl.textContent = romanWord;
-				romanWordEl.appendChild(readingEl);
-				mainWordEl.appendChild(romanWordEl);
-				reading = { element: readingEl, width: 0, height: 0 };
+		if (this.inlineReading) {
+			mainElement.classList.add(styles.romanCentered);
+			romanElement = document.createElement("span");
+			romanElement.className = styles.romanWord;
+			if (reading && reading !== "\u200B") {
+				readingElement = document.createElement("span");
+				readingElement.dir = startsRtl(reading) ? "rtl" : "ltr";
+				readingElement.textContent = reading;
+				romanElement.appendChild(readingElement);
 			} else {
-				romanWordEl.textContent = "\u00A0";
-				wordContainer.appendChild(romanWordEl);
+				romanElement.textContent = "\u00A0";
 			}
-			// 原文与音译共用一个容器，容器宽度取两者较宽者；
-			// 容器内居中后，较窄的一段向中间靠，两者水平中心对齐。
-			wordContainer.classList.add(styles.romanCentered);
-			// 对齐要等布局完成才能读到当前字体的真实标点宽度，见 alignRomanWords。
-			romanElement = romanWordEl;
+			mainElement.appendChild(romanElement);
 		}
 
-		const realWord: RealWord = {
+		return {
 			...word,
-			mainElement: mainWordEl,
+			mainElement,
 			maskElement,
-			textElement,
+			subElements,
 			rubyElement,
-			subElements: subElements,
 			romanElement,
-			reading,
-			elementAnimations: shouldEmphasize || sweepFloat
-				? []
-				: [
-						createFloatAnimation(floatElement, {
-							word: floatWord,
-							lineStartTime: this.lyricLine.startTime,
-							isBG: this.lyricLine.isBG,
-						}),
-					],
-			maskWidth: 0,
-			textLeft: 0,
-			width: 0,
-			height: 0,
-			shouldEmphasize: shouldEmphasize,
+			readingElement,
+			shouldEmphasize,
+			elementAnimations: shouldEmphasize || sweepFloat ? [] : [
+				createFloatAnimation(maskElement, {
+					word: floatWord,
+					lineStartTime: this.lyricLine.startTime,
+					isBG: this.lyricLine.isBG,
+				}),
+			],
 		};
-
-		return realWord;
 	}
 
 	private buildWord(
@@ -541,12 +552,14 @@ export class LyricLineEl extends LyricLineBase {
 			return LyricLineBase.shouldEmphasize(word);
 		};
 
-		const emp =
-			chunk.some(shouldEmphasize) ||
-			(!isCJK(merged.word) && LyricLineBase.shouldEmphasize(merged));
+		// Keep joining RTL scripts in one text run.
+		const rtl = startsRtl(merged.word, this.rtl);
+		const emp = !rtl && (chunk.some(shouldEmphasize) ||
+			(!isCJK(merged.word) && LyricLineBase.shouldEmphasize(merged)));
 
 		const wrapperWordEl = document.createElement("span");
 		wrapperWordEl.classList.add(styles.emphasizeWrapper);
+		wrapperWordEl.dir = rtl ? "rtl" : "ltr";
 		wrapperWordEl.dataset.lyricText = chunk.map(({ word }) => word.trim() || word).join("");
 		if (
 			this.enableTextAutospace &&
@@ -607,7 +620,15 @@ export class LyricLineEl extends LyricLineBase {
 			);
 		}
 
-		main.appendChild(wrapperWordEl);
+		if (this.mixedDirection && /\p{L}/u.test(merged.word)) {
+			const run = document.createElement("span");
+			run.className = rtl ? styles.rtlRun : styles.ltrRun;
+			run.dataset.lyricText = wrapperWordEl.dataset.lyricText;
+			run.appendChild(wrapperWordEl);
+			main.appendChild(run);
+		} else {
+			main.appendChild(wrapperWordEl);
+		}
 		return merged.word;
 	}
 
@@ -631,222 +652,164 @@ export class LyricLineEl extends LyricLineBase {
 
 		this.updateMaskImageSync();
 	}
-	private measureWords(): void {
-		const words = this.splittedWords;
-		if (words.length === 0) return;
+	private measureMaskTarget(element: HTMLElement, range: Range): MaskTarget | undefined {
+		const rects = getLyricTextRects(element, range);
+		if (!rects.length) return undefined;
+		const box = element.getBoundingClientRect();
+		if (box.width <= 0 || box.height <= 0) return undefined;
+		return {
+			element,
+			width: box.width,
+			feather: rects[0].height * this.lyricPlayer.getWordFadeWidth(),
+			rtl: element.closest("[dir]")?.getAttribute("dir") === "rtl",
+			bands: getVisualSweepBands(rects, box),
+		};
+	}
 
-		const firstEl = words[0].mainElement;
-		const padding = firstEl
-			? Number.parseFloat(getComputedStyle(firstEl).paddingLeft)
-			: 0;
-
-		for (const word of words) {
-			const el = word.mainElement;
-			word.maskWidth = word.maskElement.clientWidth;
-			word.textLeft = padding;
-			word.width = word.maskWidth - padding * 2;
-			word.height = el.clientHeight - padding * 2;
-			word.characterWidths = undefined;
-			if (!word.romanElement) continue;
-
-			const roman = word.romanElement;
-			const style = getComputedStyle(roman);
-			// 辉光的外边距会抵消内边距，只扣除音译实际占据的高度。
-			const romanHeight =
-				roman.offsetHeight +
-				Number.parseFloat(style.marginTop) +
-				Number.parseFloat(style.marginBottom);
-			word.height = Math.max(0, word.height - Math.max(0, romanHeight));
-			if (word.reading) {
-				const readingStyle = getComputedStyle(word.reading.element);
-				word.reading.width = Number.parseFloat(readingStyle.width);
-				// Ignore the mask's vertical padding when sizing the horizontal gradient.
-				word.reading.height = Math.round(Number.parseFloat(readingStyle.height));
+	private measureWord(word: RealWord, range: Range): MaskTargetWord {
+		const body = this.measureMaskTarget(word.maskElement, range);
+		const reading = word.readingElement && this.measureMaskTarget(word.readingElement, range);
+		const rubyElement = word.rubyElement;
+		const ruby = rubyElement && this.measureMaskTarget(rubyElement, range);
+		let rubyReading: MaskTargetWord["rubyReading"];
+		if (ruby && rubyElement) {
+			const parts = this.getRubySegments(word).map((part, index) => {
+				const rects = getLyricTextRects(rubyElement.children[index] as HTMLElement, range);
+				return { ...part, width: rects.reduce((width, rect) => width + rect.width, 0) };
+			}).filter(({ width }) => width > 0);
+			if (parts.length) {
+				const segments = timeRubySegments(parts, word.startTime, word.endTime);
+				// The full annotation includes spacing between its measured parts.
+				const width = ruby.bands.reduce((sum, band) => sum + band.width, 0);
+				const partWidth = segments.reduce((sum, segment) => sum + segment.width, 0);
+				rubyReading = { target: ruby, segments: segments.map((segment) => ({
+					...segment, width: segment.width / partWidth * width,
+				})) };
 			}
-			this.measureRomanizedText(word);
 		}
+		return { startTime: word.startTime, endTime: word.endTime, body, reading, rubyReading };
 	}
 
-	private measureRomanizedText(word: RealWord): void {
-		const textElements = word.textElement ? [word.textElement] : word.subElements;
-		if (textElements.length === 0 || word.maskWidth <= 0) return;
-
-		// 辉光动画会缩放或横移字形，遮罩只使用动画前的布局尺寸。
-		const wordLeft = getLayoutLeft(word.maskElement);
-
-		const textStyle = getComputedStyle(textElements[0]);
-		const leftPadding = Number.parseFloat(textStyle.paddingLeft);
-		const rightPadding = Number.parseFloat(textStyle.paddingRight);
-		let left = Number.POSITIVE_INFINITY;
-		let right = Number.NEGATIVE_INFINITY;
-		for (const element of textElements) {
-			const elementLeft = getLayoutLeft(element) - wordLeft;
-			left = Math.min(left, elementLeft + leftPadding);
-			right = Math.max(right, elementLeft + element.offsetWidth - rightPadding);
-		}
-
-		if (word.rubyElement?.childElementCount) {
-			const ruby = word.rubyElement;
-			const style = getComputedStyle(ruby);
-			const rubyLeft = getLayoutLeft(ruby) - wordLeft;
-			const rubyRight = rubyLeft + ruby.offsetWidth;
-			left = Math.min(left, rubyLeft + Number.parseFloat(style.paddingLeft));
-			right = Math.max(right, rubyRight - Number.parseFloat(style.paddingRight));
-		}
-		if (!(right > left)) return;
-
-		// 正文和 Ruby 继续使用原来的字形行程，音译使用独立遮罩。
-		word.textLeft = left;
-		word.width = right - left;
-		if (
-			word.subElements.length > 1 &&
-			!word.ruby?.length &&
-			isCJK(word.word) &&
-			word.romanWord?.trim()
-		) {
-			const charPadding = word.textElement
-				? Number.parseFloat(getComputedStyle(word.subElements[0]).paddingLeft)
-				: leftPadding;
-			const boundaries = word.subElements.slice(1).map((char) =>
-				getLayoutLeft(char) - wordLeft + charPadding,
-			);
-			boundaries.push(right);
-			let previous = left;
-			word.characterWidths = boundaries.map((boundary) => {
-				const next = Math.min(right, Math.max(previous, boundary));
-				const width = next - previous;
-				previous = next;
-				return width;
-			});
-		}
-	}
-
-	/**
-	 * 把音译挪到原文“文字”的中心。两侧都按各自实际字体实测首尾标点的推进
-	 * 宽度，因此英文标点、自定义字体、音译自带标点都能得到真实偏移。
-	 * 位移只使用容器现有的留白，避免音译侵入相邻词，同时不改变排版或遮罩几何。
-	 */
-	private alignRomanWords(): void {
+	private alignRomanWords(range: Range): void {
+		const startAligned = this.lyricPlayer.getInlinePronunciationAlignment() === "amll";
 		for (const word of this.splittedWords) {
 			const roman = word.romanElement;
-			const reading = word.romanWord?.trim();
-			if (!roman || !reading) continue;
+			if (!roman || !word.readingElement) continue;
+			roman.style.left = "";
 
-			const text = word.word.trim();
-			const textEdges = edgePunctuation(text);
+			if (startAligned) {
+				const rects = getLyricTextRects(word.readingElement, range);
+				if (!rects.length) continue;
+				const column = word.mainElement.getBoundingClientRect();
+				const offset = word.mainElement.dir === "rtl"
+					? column.right - Math.max(...rects.map(({ right }) => right))
+					: column.left - Math.min(...rects.map(({ left }) => left));
+				roman.style.left = `${offset}px`;
+				continue;
+			}
+
+			const textEdges = edgePunctuation(word.word.trim());
+			const reading = word.readingElement.textContent ?? "";
 			const readingEdges = edgePunctuation(reading);
-
-			const textStyle = getComputedStyle(word.mainElement);
+			const textStyle = getComputedStyle(word.maskElement);
 			const romanStyle = getComputedStyle(roman);
 			const shift =
 				(measureTextWidth(textStyle, textEdges.leading) -
-					measureTextWidth(textStyle, textEdges.trailing)) /
-					2 -
-				(measureTextWidth(romanStyle, readingEdges.leading) -
-					measureTextWidth(romanStyle, readingEdges.trailing)) /
-					2;
-
-			let offset = 0;
-			if (shift !== 0) {
-				const contentWidth =
-					roman.clientWidth -
-					parseFloat(romanStyle.paddingLeft) -
-					parseFloat(romanStyle.paddingRight);
-				const room = Math.max(
-					0,
-					(contentWidth - measureTextWidth(romanStyle, reading)) / 2,
-				);
-				offset = Math.sign(shift) * Math.min(Math.abs(shift), room);
-			}
-			roman.style.position = offset ? "relative" : "";
-			roman.style.left = offset ? `${offset}px` : "";
+					measureTextWidth(textStyle, textEdges.trailing) -
+					measureTextWidth(romanStyle, readingEdges.leading) +
+					measureTextWidth(romanStyle, readingEdges.trailing)) / 2;
+			const room = Math.max(0, (roman.clientWidth -
+				Number.parseFloat(romanStyle.paddingLeft) -
+				Number.parseFloat(romanStyle.paddingRight) -
+				measureTextWidth(romanStyle, reading)) / 2);
+			const direction = word.mainElement.dir === "rtl" ? -1 : 1;
+			const offset = direction * Math.sign(shift) * Math.min(Math.abs(shift), room);
+			if (offset) roman.style.left = `${offset}px`;
 		}
 	}
 
-	/**
-	 * 计算本次遮罩构建全部输入的特征签名
-	 * @param containerWidth 换行平衡所使用的容器可用宽度
-	 * @param maxEndTime 遮罩动画时间轴的结束时间
-	 */
-	private computeMaskSignature(
-		containerWidth: number,
-		maxEndTime: number,
-	): string {
-		// 签名输入项包含各词尺寸、行时间戳以及换行平衡所使用的容器宽度，其中任意一项变更均需触发重建
-		// 引入容器宽度旨在避免外部锁定字号时，容器变宽无法正常触发重建流程
-		let signature = `${this.splittedWords.length}|${this.lyricLine.startTime}|${maxEndTime}|${containerWidth}|${this.lyricPlayer.getWordFadeWidth()}|${this.lyricPlayer.supportMaskImage ? 1 : 0}|${this.lyricPlayer._getIsNonDynamic() ? 1 : 0}`;
-		for (const word of this.splittedWords) {
-			signature += `|${word.maskWidth},${word.textLeft},${word.width},${word.height}`;
-			if (word.characterWidths) signature += "," + word.characterWidths.join(",");
-			if (word.reading) signature += "," + word.reading.width + "," + word.reading.height;
-		}
-		return signature;
-	}
-	/**
-	 * 同步遮罩状态，使其与当前歌词内容、尺寸及时间轴保持一致
-	 * @returns 本次调用是否实际触发了遮罩重建
-	 */
 	updateMaskImageSync(): boolean {
-		// 脱离文档的元素无法读取到有效的样式，计算出的的内边距与宽高为 NaN，会覆盖掉
-		// 已有的有效遮罩（例如调用 setWordFadeWidth 时）。因此让这些元素在重新进入渲染范围内时
-		// 由 show() 重建
 		if (!this.element.isConnected) {
 			this.invalidateMask();
 			return false;
 		}
 
-		const mainStyle = getComputedStyle(this.element.children[0]);
+		const nonDynamic = this.lyricPlayer._getIsNonDynamic();
+		const main = this.element.children[0] as HTMLDivElement;
+		const range = document.createRange();
+		const targets: MaskTargetWord[] = [];
+		const lifts: { word: RealWord; target: MaskTargetWord; positions: SweepPosition[] }[] = [];
+		const bgWrapper = this.lyricLine.isBG && this.element.parentElement?.classList.contains(styles.bgWrapper)
+			? this.element.parentElement : undefined;
+		const transform = bgWrapper?.style.transform ?? "";
+		this.element.classList.add(styles.sweepMeasure);
+		if (bgWrapper) bgWrapper.style.transform = "none";
+		try {
+			const style = getComputedStyle(this.bodyElement);
+			const width = this.balancer?.getContainerWidth(style) ?? this.bodyElement.clientWidth;
+			if (width <= 0 && !nonDynamic) {
+				this.invalidateMask();
+				return false;
+			}
 
-		this.measureWords();
-		this.alignRomanWords();
-		const sweepTargets = this.splittedWords.flatMap((word) => {
-			if (word.shouldEmphasize || !word.subElements.length) return [];
-			const wordLeft = getLayoutLeft(word.maskElement);
-			const positions = word.subElements.map((char) => getLayoutLeft(char) - wordLeft);
-			return [{ word, positions }];
-		});
-		// 此时样式与布局已完成解析，读取副本的定位几何数据不会再次引发强制同步布局
-		this.brightness.captureGeometry(mainStyle);
+			if (!nonDynamic) this.layoutDynamicWords(width, style);
+			if (this.balancer && LyricLineBase.wordSegmenter) {
+				this.balancer.balanceLineBreaks(
+					nonDynamic,
+					this.splittedWords.length > 0,
+					LyricLineBase.wordSegmenter,
+					style,
+				);
+			}
+			this.alignRomanWords(range);
 
-		// 因为歌词行有可能比行内单词的结束时间早，有可能导致过渡动画提早停止出现瑕疵
-		// 所以要以单词的结束时间为准
-		const maxEndTime = Math.max(
-			0,
-			...this.splittedWords.map((w) => w.endTime),
-			this.lyricLine.endTime,
-		);
+			for (const word of this.splittedWords) {
+				const target = this.measureWord(word, range);
+				targets.push(target);
+				const body = target.body;
+				if (!word.shouldEmphasize && word.subElements.length && body) {
+					const box = word.maskElement.getBoundingClientRect();
+					const positions = word.subElements.map((char) => {
+						const [rect] = getLyricTextRects(char, range);
+						return rect ? {
+							x: (body.rtl ? rect.right : rect.left) - box.left,
+							y: (rect.top + rect.bottom) / 2 - box.top,
+						} : { x: NaN, y: NaN };
+					});
+					lifts.push({ word, target, positions });
+				}
+			}
+			for (const { word, element } of this.readingWords) {
+				const reading = this.measureMaskTarget(element, range);
+				targets.push({ startTime: word.startTime, endTime: word.endTime, reading });
+			}
+			this.brightness.captureGeometry(getComputedStyle(main));
+		} finally {
+			if (bgWrapper) bgWrapper.style.transform = transform;
+			this.element.classList.remove(styles.sweepMeasure);
+		}
 
-		const containerWidth = this.balancer?.getContainerWidth(mainStyle) ?? 0;
-		const signature =
-			this.computeMaskSignature(containerWidth, maxEndTime) +
-			sweepTargets.map(({ positions }) => "|" + positions.join(",")).join("");
-
-		// 若输入未发生变更，则直接复用现有动画。由于销毁并重建逐词动画是该调用路径上性能开销最高的操作，
-		// 且首次显示后的尺寸监听回调所传入的参数与初次完全相同，因此复用机制可避免不必要的重建。
+		const geometry = (target?: MaskTarget) => target &&
+			[target.width, target.feather, target.rtl, target.bands];
+		const signature = JSON.stringify([
+			this.inlineReading && this.lyricPlayer.getInlinePronunciationAlignment(),
+			targets.map(({ body, reading, rubyReading }) =>
+				[geometry(body), geometry(reading), geometry(rubyReading?.target), rubyReading?.segments]),
+			lifts.map(({ positions }) => positions),
+		], (_key, value) => typeof value === "number" ? Math.round(value * 100) / 100 : value);
 		if (this.maskAnimator && signature === this.maskSignature) return false;
 		this.maskSignature = signature;
 
-		if (this.balancer && LyricLineBase.wordSegmenter) {
-			this.balancer.balanceLineBreaks(
-				this.lyricPlayer._getIsNonDynamic(),
-				this.splittedWords.length > 0,
-				LyricLineBase.wordSegmenter,
-				mainStyle,
-			);
-		}
-
 		this.maskAnimator?.dispose();
-
-		this.maskAnimator = createLineMaskAnimator(this.splittedWords, {
+		this.maskAnimator = createLineMaskAnimator(targets, {
 			lineStartTime: this.lyricLine.startTime,
-			lineEndTime: maxEndTime,
-			wordFadeWidth: this.lyricPlayer.getWordFadeWidth(),
+			lineEndTime: Math.max(this.lyricLine.endTime, ...targets.map(({ endTime }) => endTime)),
 			supportMaskImage: this.lyricPlayer.supportMaskImage,
 		});
-
 		this.maskAnimator.apply();
-		for (const { word, positions } of sweepTargets) {
-			const times = this.maskAnimator.getSweepTimes(word, positions);
+
+		for (const { word, target, positions } of lifts) {
+			const times = this.maskAnimator.getSweepTimes(target, positions);
 			const duration = (word.endTime - word.startTime) / positions.length;
 			for (const animation of word.elementAnimations) animation.cancel();
 			word.elementAnimations = word.subElements.map((char, index) => {
@@ -860,11 +823,7 @@ export class LyricLineEl extends LyricLineBase {
 		}
 		this.brightness.sync(true);
 
-		if (this.isEnabled) {
-			const isPlayerRunning = this.lyricPlayer.getIsPlaying?.() ?? true;
-			this.enable(this.lyricPlayer.getCurrentTime(), isPlayerRunning);
-		}
-
+		if (this.isEnabled) this.enable();
 		return true;
 	}
 
@@ -957,32 +916,23 @@ export class LyricLineEl extends LyricLineBase {
 		this.lastLineSize = undefined;
 	}
 
-	private disposeElements() {
-		this.brightness.deactivate();
-		this.balancer?.reset();
+	private clearWords(): void {
 		this.invalidateMask();
-
-		for (const realWord of this.splittedWords) {
-			for (const a of realWord.elementAnimations) {
-				a.cancel();
-			}
-			for (const sub of realWord.subElements) {
-				sub.remove();
-				sub.parentNode?.removeChild(sub);
-			}
-			realWord.elementAnimations = [];
-			realWord.subElements = [];
-			if (realWord.mainElement?.parentNode) {
-				realWord.mainElement.parentNode.removeChild(realWord.mainElement);
-			}
+		this.balancer?.reset();
+		for (const word of this.splittedWords) {
+			for (const animation of word.elementAnimations) animation.cancel();
 		}
 		this.splittedWords = [];
-		const main = this.element.children[0] as HTMLDivElement;
-		const trans = this.element.children[1] as HTMLDivElement;
-		const roman = this.element.children[2] as HTMLDivElement;
-		if (main) main.innerHTML = "";
-		if (trans) trans.innerHTML = "";
-		if (roman) roman.innerHTML = "";
+		this.readingWords = [];
+		this.bodyElement.replaceChildren();
+		this.detachedReading?.remove();
+		this.detachedReading = undefined;
+	}
+
+	private disposeElements(): void {
+		this.brightness.deactivate();
+		this.clearWords();
+		this.layoutKey = "";
 	}
 	override dispose(): void {
 		this.brightness.dispose();

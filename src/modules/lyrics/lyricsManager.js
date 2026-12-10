@@ -11,6 +11,7 @@ let lastKnownSongInfo = null;
 let lastBaseLyrics = null;
 let lastTranslationResponse = null;
 let lastRomanizationResponse = null;
+const pendingLyricEnrichment = new Map();
 
 let userOffsetMs = 0;
 let offsetEditVersion = 0;
@@ -23,7 +24,20 @@ let lyricsFetchDebounceTimer = null;
 let lastRequestedSongKey = null;
 const DEBOUNCE_TIME_MS = 200;
 
+function cancelLyricEnrichment(action) {
+  for (const [pendingAction, requestId] of pendingLyricEnrichment) {
+    if (action && pendingAction !== action) continue;
+    pendingLyricEnrichment.delete(pendingAction);
+    pBrowser.runtime.sendMessage({
+      type: 'CANCEL_LYRICS_ENRICHMENT', action: pendingAction, requestId,
+    }).catch(() => {});
+  }
+}
+
+window.addEventListener('pagehide', () => cancelLyricEnrichment());
+
 function resetLyricsSession() {
+  cancelLyricEnrichment();
   currentFetchMediaId = null;
   lastKnownSongInfo = null;
   lastBaseLyrics = null;
@@ -35,34 +49,48 @@ function resetLyricsSession() {
   clearTimeout(lyricsFetchDebounceTimer); lyricsFetchDebounceTimer = null;
 }
 
-// Settings keys that affect which cached responses to invalidate
+// Match in-page enrichment responses to the settings that produced them.
 const TRANSLATION_SETTING_KEYS = [
-  'customLLMBaseUrl', 'customLLMApiKey', 'customLLMModel',
-  'llmThinkingEnabled',
-  'llmThinkingEffort',
-  'llmThinkingFormat',
   'translationProvider',
-  'geminiApiKey',
-  'geminiModel',
-  'openRouterApiKey',
-  'openRouterModel',
-  'deeplApiKey',
   'overrideTranslateTarget',
   'customTranslateTarget',
   'targetLang',
-  'overrideGeminiPrompt',
-  'customGeminiPrompt'
 ];
 const ROMANIZATION_SETTING_KEYS = [
   'romanizationProvider',
-  'geminiRomanizationModel',
+  'hideChinesePronunciation',
   'transliterationTargetScript',
-  'overrideGeminiRomanizePrompt',
-  'customGeminiRomanizePrompt'
 ];
-const SHARED_PROVIDER_SETTING_KEYS = ['geminiApiKey', 'openRouterApiKey', 'openRouterModel'];
+const CUSTOM_LLM_SETTING_KEYS = [
+  'customLLMBaseUrl', 'customLLMApiKey', 'customLLMModel', 'customLLMHeaders', 'llmThinkingFormat',
+];
+const LLM_THINKING_SETTING_KEYS = ['llmThinkingEnabled', 'llmThinkingEffort'];
 let settingsRefreshTimer;
 let settingsForceReload = false;
+
+function enrichmentSettingsChanged(changedKeys, action) {
+  const translation = action === 'translate';
+  const provider = translation ? currentSettings.translationProvider : currentSettings.romanizationProvider;
+  const keys = translation ? [...TRANSLATION_SETTING_KEYS] : [...ROMANIZATION_SETTING_KEYS];
+  const latin = (currentSettings.transliterationTargetScript || 'latin') === 'latin';
+  const mayUseOtherAI = !translation && provider !== 'customllm' && (!latin || currentSettings.hideChinesePronunciation);
+
+  if (provider === 'gemini' || mayUseOtherAI) {
+    keys.push('geminiApiKey', translation ? 'geminiModel' : 'geminiRomanizationModel');
+  }
+  if (provider === 'openrouter' || mayUseOtherAI) keys.push('openRouterApiKey', 'openRouterModel');
+  if (provider === 'customllm') keys.push(...CUSTOM_LLM_SETTING_KEYS);
+  if (provider === 'customllm' || ((provider === 'openrouter' || mayUseOtherAI) && (translation || latin))) {
+    keys.push(...LLM_THINKING_SETTING_KEYS);
+  }
+  if (provider === 'deepl' && translation) keys.push('deeplApiKey');
+  if (mayUseOtherAI || ['customllm', 'gemini', 'openrouter'].includes(provider)) {
+    const override = translation ? 'overrideGeminiPrompt' : 'overrideGeminiRomanizePrompt';
+    keys.push(override);
+    if (currentSettings[override]) keys.push(translation ? 'customGeminiPrompt' : 'customGeminiRomanizePrompt');
+  }
+  return changedKeys.some(key => keys.includes(key));
+}
 
 
 /* =================================================================
@@ -92,17 +120,18 @@ function combineLyricsData(baseLyrics, translation, romanization) {
     }
 
     if (romanizedLine) {
+      if (romanizedLine.romanizationLanguage) mergedLine.romanizationLanguage = romanizedLine.romanizationLanguage;
       const hasWordSyncedRomanization =
         baseLyrics.type === "Word" &&
         romanizedLine.chunk?.length > 0 &&
-        mergedLine.syllabus?.length > 0;
+        romanizedLine.chunk.length === mergedLine.syllabus?.length;
 
       if (hasWordSyncedRomanization) {
         mergedLine.syllabus = mergedLine.syllabus.map((syllable, sylIndex) => {
           const romanizedSyllable = romanizedLine.chunk[sylIndex];
           return {
             ...syllable,
-            romanizedText: romanizedSyllable?.text || syllable.text
+            romanizedText: romanizedSyllable.text || syllable.romanizedText
           };
         });
       } else if (romanizedLine.text) {
@@ -214,6 +243,7 @@ function listenForLyricsProgress(currentSong, fetchId) {
       || !Array.isArray(message.lyrics?.data) || !message.lyrics.data.length) return false;
     const precision = { None: 1, Line: 2, Word: 3 };
     if (lastBaseLyrics && (precision[lastBaseLyrics.type] || 0) > (precision[message.lyrics.type] || 0)) return false;
+    cancelLyricEnrichment();
     lastBaseLyrics = message.lyrics;
     lastTranslationResponse = null;
     lastRomanizationResponse = null;
@@ -267,6 +297,7 @@ async function fetchBaseLyrics(currentSong, isNewSong, forceReload, fetchId) {
     return null;
   }
 
+  cancelLyricEnrichment();
   lastBaseLyrics = response.lyrics;
   lastTranslationResponse = null;
   lastRomanizationResponse = null;
@@ -289,44 +320,31 @@ function fetchAdditionalData(currentSong, effectiveMode, htmlLang, fetchId) {
   const needsTranslation = effectiveMode === 'translate' || effectiveMode === 'both';
   const needsRomanization = effectiveMode === 'romanize' || effectiveMode === 'both' || currentSettings.largerTextMode === "romanization";
 
-  if (needsTranslation && !lastTranslationResponse) {
+  const actions = [
+    ['translate', needsTranslation && !lastTranslationResponse],
+    ['romanize', needsRomanization && !lastRomanizationResponse],
+  ];
+  for (const [action, needed] of actions) {
+    if (!needed || pendingLyricEnrichment.has(action)) continue;
+    const requestId = crypto.randomUUID();
+    pendingLyricEnrichment.set(action, requestId);
     pBrowser.runtime.sendMessage({
       type: 'TRANSLATE_LYRICS',
-      action: 'translate',
+      action,
+      requestId,
       songInfo: currentSong,
       targetLang: htmlLang
-    }).then(response => {
-      if (currentFetchMediaId === fetchId && lastBaseLyrics === requestedBase) {
-        lastTranslationResponse = response || { success: false };
-        updateAndRenderCombinedLyrics(currentSong, fetchId);
-      }
     }).catch(error => {
-      console.warn("Translation request error:", error);
-      if (currentFetchMediaId === fetchId && lastBaseLyrics === requestedBase) {
-        lastTranslationResponse = { success: false, error: error.message };
-        updateAndRenderCombinedLyrics(currentSong, fetchId);
-      }
-    });
-  }
-
-  if (needsRomanization && !lastRomanizationResponse) {
-    pBrowser.runtime.sendMessage({
-      type: 'TRANSLATE_LYRICS',
-      action: 'romanize',
-      songInfo: currentSong,
-      targetLang: htmlLang
+      if (pendingLyricEnrichment.get(action) === requestId) console.warn('Lyric enrichment request error:', error);
+      return { success: false, error: error.message };
     }).then(response => {
-      if (currentFetchMediaId === fetchId && lastBaseLyrics === requestedBase) {
-        lastRomanizationResponse = response || { success: false };
-        updateAndRenderCombinedLyrics(currentSong, fetchId);
-      }
-    }).catch(error => {
-      console.warn("Romanization request error:", error);
-      if (currentFetchMediaId === fetchId && lastBaseLyrics === requestedBase) {
-        lastRomanizationResponse = { success: false, error: error.message };
-        updateAndRenderCombinedLyrics(currentSong, fetchId);
-      }
-    });
+      if (pendingLyricEnrichment.get(action) !== requestId) return;
+      pendingLyricEnrichment.delete(action);
+      if (response?.cancelled || currentFetchMediaId !== fetchId || lastBaseLyrics !== requestedBase) return;
+      if (action === 'translate') lastTranslationResponse = response || { success: false };
+      else lastRomanizationResponse = response || { success: false };
+      return updateAndRenderCombinedLyrics(currentSong, fetchId);
+    }).catch(error => console.warn('Could not display enriched lyrics:', error));
   }
 }
 
@@ -435,6 +453,7 @@ async function switchLyricsProvider(providerId) {
   if (!currentSong || !['auto', 'local', 'amll', 'lunabeat', 'amlyrics', 'applemusic', 'netease', 'kugou', 'qq', 'soda'].includes(providerId)) return false;
   const baseId = currentSong.appleId;
   const fetchId = `${baseId}__${++fetchSessionCounter}`;
+  cancelLyricEnrichment();
   currentFetchMediaId = fetchId;
   const providerName = getProviderDisplayName(providerId, lastBaseLyrics);
   const stopProgress = listenForLyricsProgress(currentSong, fetchId);
@@ -464,6 +483,7 @@ async function switchLyricsProvider(providerId) {
 
       lastKnownSongInfo = currentSong;
       // Clear previous translation and romanization responses as lyrics lines/timing differ
+      cancelLyricEnrichment();
       lastTranslationResponse = null;
       lastRomanizationResponse = null;
 
@@ -621,6 +641,11 @@ async function fetchAndDisplayLyrics(currentSong, isNewSong = false, forceReload
   const reuseRequest = !isNewSong && !forceReload && lastBaseLyrics
     && sameAppleSong(lastKnownSongInfo, currentSong) && currentFetchMediaId;
   const fetchId = reuseRequest || `${baseId}__${++fetchSessionCounter}`;
+  if (!reuseRequest) {
+    cancelLyricEnrichment();
+    lastTranslationResponse = null;
+    lastRomanizationResponse = null;
+  }
   currentFetchMediaId = fetchId;
 
   try {
@@ -678,9 +703,10 @@ async function fetchAndDisplayLyrics(currentSong, isNewSong = false, forceReload
 
 function setCurrentDisplayModeAndRender(mode, overrideSongInfo) {
   if (!['none', 'translate', 'romanize', 'both'].includes(mode)) return;
-  currentDisplayMode = mode;
   const song = overrideSongInfo || activeLyricsSong();
   if (!sameAppleSong(song, activeLyricsSong())) return;
+  if (mode !== currentDisplayMode) cancelLyricEnrichment();
+  currentDisplayMode = mode;
   if (song?.appleId) {
     updateSettings({ appleMusicDisplayMode: mode });
     storageLocalSet({ appleMusicDisplayMode: mode }).catch(error => {
@@ -692,7 +718,9 @@ function setCurrentDisplayModeAndRender(mode, overrideSongInfo) {
   if (song) {
     clearTimeout(settingsRefreshTimer);
     clearTimeout(lyricsFetchDebounceTimer); lyricsFetchDebounceTimer = null;
-    fetchAndDisplayLyrics(song, false, false);
+    const forceReload = settingsForceReload;
+    settingsForceReload = false;
+    fetchAndDisplayLyrics(song, false, forceReload);
   } else {
     console.error("Cannot update display mode: No song information available for refetch.");
     currentDisplayMode = 'none';
@@ -708,24 +736,27 @@ function setCurrentDisplayModeAndRender(mode, overrideSongInfo) {
 window.addEventListener('YOUPLUS_SETTINGS_UPDATED', ({ detail }) => {
   const changedKeys = detail?.changedKeys || [];
   if (!changedKeys.length) return;
-  const translationChanged = changedKeys.some(key => TRANSLATION_SETTING_KEYS.includes(key));
-  const romanizationChanged = changedKeys.some(key => ROMANIZATION_SETTING_KEYS.includes(key) || SHARED_PROVIDER_SETTING_KEYS.includes(key));
+  const translationChanged = enrichmentSettingsChanged(changedKeys, 'translate');
+  const romanizationChanged = enrichmentSettingsChanged(changedKeys, 'romanize');
   const sourceChanged = changedKeys.some(key => ['appleMusicLyricsProviderOrder', 'appleMusicLyricsFallbackOrder'].includes(key));
   const languageChanged = changedKeys.includes('customTranslateTarget');
-  const modeChanged = changedKeys.includes('appleMusicDisplayMode');
-  const rerender = translationChanged || romanizationChanged || sourceChanged || modeChanged
+  const modeChanged = changedKeys.includes('appleMusicDisplayMode') && resolveEffectiveMode() !== currentDisplayMode;
+  const largerTextChanged = changedKeys.includes('largerTextMode');
+  const rerender = translationChanged || romanizationChanged || sourceChanged || languageChanged || modeChanged
     || changedKeys.some(key => ['wordByWord', 'largerTextMode', 'hidePhoneticDup', 'isEnabled'].includes(key));
   if (!currentSettings.isEnabled) { resetLyricsSession(); return; }
   if (!rerender) return;
-  // Presentation/enrichment changes keep a pending fallback upgrade alive. A
-  // fresh base wrapper rejects old enrichment replies without restarting lyrics.
-  if (!sourceChanged && !languageChanged && lastBaseLyrics && currentFetchMediaId) {
-    if (translationChanged || romanizationChanged) lastBaseLyrics = { ...lastBaseLyrics };
-  } else {
-    currentFetchMediaId = null;
+  if (sourceChanged || languageChanged) currentFetchMediaId = null;
+  if (modeChanged || sourceChanged || languageChanged) cancelLyricEnrichment();
+  if (translationChanged || sourceChanged || languageChanged) {
+    cancelLyricEnrichment('translate');
+    lastTranslationResponse = null;
   }
-  if (translationChanged) lastTranslationResponse = null;
-  if (romanizationChanged) lastRomanizationResponse = null;
+  if (largerTextChanged) cancelLyricEnrichment('romanize');
+  if (romanizationChanged || sourceChanged || languageChanged) {
+    cancelLyricEnrichment('romanize');
+    lastRomanizationResponse = null;
+  }
   if (sourceChanged) {
     userSelectedProvider = null;
     availableProviders.clear();

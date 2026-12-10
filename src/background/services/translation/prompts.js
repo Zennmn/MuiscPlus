@@ -399,75 +399,65 @@ Analyze the language(s) in the input, apply appropriate phonetic rules (consider
   return basePrompt;
 }
 
-export function createTranslationPrompt(settings = { overrideGeminiPrompt: false, customGeminiPrompt: '' }, texts, targetLang, songInfo = {}) {
-  // 1. Build Context & Metadata
-  const songContext = (songInfo.title && songInfo.artist)
-    ? `Song Metadata: Title="${songInfo.title}", Artist="${songInfo.artist}"`
+export function createTranslationPrompt(settings, lines, targetLang, songInfo = {}) {
+  const input = JSON.stringify({ lines });
+  const context = (songInfo.title && songInfo.artist)
+    ? `Song Metadata: Title=${JSON.stringify(songInfo.title)}, Artist=${JSON.stringify(songInfo.artist)}`
     : 'Song Metadata: None';
+  const language = songInfo.source_languages?.join(', ') || songInfo.language;
+  const sourceHint = language ? `Source Languages Present: ${language}` : 'Source Languages: Mixed/Unknown';
+  const tag = targetLang.toLowerCase().replace(/_/g, '-');
+  const simplified = /^zh(?:-|$)/.test(tag) && !/-(?:hant|tw|hk|mo)(?:-|$)/.test(tag);
+  const customPrompt = settings.overrideGeminiPrompt && settings.customGeminiPrompt
+    ? settings.customGeminiPrompt.replace(/\{(targetLang|lyrics)\}/g, (_, key) => key === 'targetLang' ? targetLang : input)
+    : '';
 
-  const sourceLangHint = songInfo.source_languages
-    ? `Source Languages Present: ${songInfo.source_languages.join(', ')}`
-    : 'Source Languages: Mixed/Unknown';
-
-  if (settings.overrideGeminiPrompt && settings.customGeminiPrompt) {
-    return songContext + '\n' + settings.customGeminiPrompt;
-  }
-
-  return `### ROLE
-You are an expert, highly precise song lyrics translator. Your task is to translate the provided JSON array of lines into ${targetLang}.
+  const prompt = simplified ? `### ROLE
+你是一位专业的歌词译者，请将提供的歌词翻译成简体中文。
 
 ### CONTEXT
-${songContext}
-${sourceLangHint}
+${context}
+${sourceHint}
 
-### STRICT RULES (Read Carefully)
-1. **Target Language Enforcement:**
-   - The FINAL output must be 100% intelligible in ${targetLang}.
-   - **CRITICAL:** Translate ALL text that is not ${targetLang}, regardless of script! This includes foreign non-Latin scripts (Cyrillic, Kanji, Hangul, Arabic, etc.) AND Latin-script regional languages or dialects (e.g. Javanese, Sundanese, Malay, Tagalog, Spanish, etc.).
-   - EVEN IF the source text uses the Latin alphabet (e.g. Javanese "Apa kowe ra ngerti larane"), if it is not in standard ${targetLang}, you MUST translate it into ${targetLang} (e.g., to Indonesian "id-ID": "Apakah kamu tidak tahu sakitnya").
+### 翻译要求
+- 翻成简体中文，外语、方言、俚语都要处理，不能因为用了拉丁字母就原样保留。
+- 已经是目标语言的句子保持原样。
+- 保留重复表达，比如“ma-ma”“la-la-la”。
+- 要联系歌词上下文、语气和意象理解原文，再翻译成中文，但简单句不要复杂化。
+- 逐句检查并润色全篇，译文要信达雅，尤其注重“雅”，避免生硬直译。
+- 同一句歌词在不同语境下可能要用不同译法，不要固定套用同一句。
+- 重复歌词要按中文语感处理，不要机械重复译文。
+- 和声也要翻译完整，不能遗漏。不要直接重复主唱译文充数。
+- 中文译文不要使用逗号和句号。
 
-2. **The "Identity" Logic:**
-   - ONLY keep a line UNCHANGED if the line is *already* standard ${targetLang}.
-   - Regional languages, dialects, or related tongues (such as Javanese to Indonesian) are DIFFERENT languages and MUST be translated to standard ${targetLang}.
+### 输出格式
+只返回一个 JSON 对象，不要加 Markdown 或解释。逐字复制每个主句和和声的 ID，每个 ID 恰好出现一次。
+主唱和每条和声分别翻译。和声留在所属主句的 background 数组里，译文只写文字，不加外层括号。
+没有待译和声时返回 "background":[]。主句的 text 为 null 时，表示只翻译它的和声，主句返回 "translation":null。
+格式示例：
+{"lines":[{"id":"L1","translation":"留在我身边","background":[{"id":"L1.bg1","translation":"别走"}]}]}
 
-3. **DIRECTNESS & ANTI-HALLUCINATION (CRITICAL FOR ACCURACY):**
-   - Translate slang and idioms contextually (e.g., "Aku banyak yang mau" -> "Many people want me"), BUT DO NOT overcomplicate simple structures.
-   - **DO NOT invent words or verbs that are not there.** If the source says "[Subject] is [Adjective]", translate it exactly as "[Subject] is [Adjective]". 
-   - DO NOT add relational verbs like "you see me as", "you think I am", or "you treat me like" unless they explicitly exist in the original text.
+### 原文
+${input}` : `### ROLE
+Translate the supplied song lyrics into ${targetLang}.
 
-4. **Formatting:**
-   - Preserve repetition ("ma-ma", "la-la-la").
-   - Preserve punctuation, casing, and parentheses exactly from the source.
+### CONTEXT
+${context}
+${sourceHint}
 
-### FEW-SHOT EXAMPLES
+### TRANSLATION RULES
+- Translate foreign languages, dialects, and slang into ${targetLang} regardless of script. Keep lyrics already in the target language as written.
+- Use the song's context to carry the meaning, tone, and imagery into natural lyrics. Keep simple lines simple and never add meaning absent from the source.
+- Preserve expressive repetitions such as “ma-ma” and “la-la-la”. Translate recurring lines in a way that fits the context and sounds natural in ${targetLang}.
+- Translate every background vocal fully and separately. Do not reuse the main translation in place of a background translation.
 
-Input: ["(Screaming)", "Я сошла с ума"]
-Target: English
-Output: ["(Screaming)", "I've lost my mind"]
-(Explanation: Parentheses kept. Cyrillic translated to English.)
+### OUTPUT
+Return one JSON object with no Markdown or explanation. Copy every main and background vocal ID exactly once.
+Keep each background vocal in its original parent's background array. Return background translations without enclosing parentheses.
+Use an empty background array where no background vocal was requested. When the main vocal's text is null, its translation must be null.
+Format: {"lines":[{"id":"L1","translation":null,"background":[{"id":"L1.bg1","translation":"..."}]}]}
 
-Input: ["Apa kowe ra ngerti larane", "Nyatane atimu dudu nggo aku"]
-Target: id-ID
-Output: ["Apakah kamu tidak tahu sakitnya", "Kenyataannya hatimu bukan untukku"]
-(Explanation: Javanese written in Latin script is translated to standard Indonesian id-ID.)
-
-Input: ["Aku banyak yang mau", "Walau aku tampan, kau biasa saja"]
-Target: English
-Output: ["Many people want me", "Even though I'm handsome, you are just ordinary"]
-(Explanation: Slang is translated properly. Direct Subject-Adjective structure is kept WITHOUT hallucinating extra verbs like "see me as" or "think I am".)
-
-### TASK
-Input Lyrics:
-${JSON.stringify(texts, null, 2)}
-
-IMPORTANT OUTPUT FORMAT:
-Respond with ONLY a valid JSON object matching the exact structure below. Do not wrap it in Markdown code blocks (\`\`\`json). Just return the raw JSON string.
-{
-  "translated_lyrics": [
-    "translated line 1",
-    "translated line 2"
-  ],
-  "target_language": "${targetLang}",
-  "source_language": ["detected source language(s)"]
-}`;
+### INPUT
+${input}`;
+  return customPrompt ? `${customPrompt}\n\n${prompt}` : prompt;
 }

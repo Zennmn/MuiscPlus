@@ -14,7 +14,7 @@ const DEFAULT_OPTIMIZE_OPTIONS: OptimizeLyricOptions = {
 function normalizeSpaces(lines: LyricLine[]) {
 	for (const line of lines) {
 		for (const word of line.words) {
-			word.word = word.word.replace(/\s+/g, " ");
+			word.word = word.word.replace(/\r\n?/g, "\n").replace(/[^\S\n]+/g, " ");
 		}
 	}
 }

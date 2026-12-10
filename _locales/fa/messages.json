@@ -383,7 +383,7 @@
     "description": "Toggle label"
   },
   "descOverrideAIPrompt": {
-    "message": "از پرامپت‌های سفارشی برای ترجمه Gemini/OpenRouter استفاده کنید. از {targetLang} و {lyrics} استفاده کنید.",
+    "message": "برای ترجمه با هوش مصنوعی دستورهای سفارشی اضافه کنید. از {targetLang} و {lyrics} استفاده کنید.",
     "description": "Description"
   },
   "labelCustomAIPrompt": {
@@ -425,6 +425,24 @@
   "descLargerTextMode": {
     "message": "انتخاب کنید کدام بخش از متن بزرگتر نمایش داده شود.",
     "description": "Description"
+  },
+  "labelInlinePronunciationAlignment": {
+    "message": "تراز آوانویسی با کلمات"
+  },
+  "descInlinePronunciationAlignment": {
+    "message": "نحوهٔ تراز آوانویسی با هر کلمهٔ ترانه را انتخاب کنید."
+  },
+  "optionPronunciationCentered": {
+    "message": "وسط‌چین"
+  },
+  "optionPronunciationWordStart": {
+    "message": "ابتدای کلمه"
+  },
+  "settingHideChinesePronunciation": {
+    "message": "پنهان کردن تلفظ چینی"
+  },
+  "descHideChinesePronunciation": {
+    "message": "راهنمای تلفظ چینی را پنهان می‌کند و جیوپینگ کانتونی را نگه می‌دارد."
   },
   "settingHideLatinPronunciation": {
     "message": "پنهان کردن تلفظ لاتین",
@@ -1231,6 +1249,12 @@
   },
   "descCustomLLMKey": {
     "message": "Stored locally and sent only to your configured API address. Leave blank if no key is needed."
+  },
+  "labelCustomLLMHeaders": {
+    "message": "سرآیندهای سفارشی درخواست"
+  },
+  "descCustomLLMHeaders": {
+    "message": "برای ترجمه، آوانویسی و آزمایش اتصال. در هر خط یک جفت نام: مقدار وارد کنید."
   },
   "labelCustomLLMModel": {
     "message": "Model name"

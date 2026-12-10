@@ -79,6 +79,7 @@ export type BackgroundVocal = Omit<LyricBase, "backgroundVocal">;
  * 基础歌词内容
  */
 export interface LyricBase {
+	language?: string;
 	/**
 	 * 完整的文本内容
 	 * - 如果是逐字歌词，这里是所有字拼接后的结果
@@ -163,18 +164,20 @@ export interface RubyTag {
 	/**
 	 * 该注音的开始时间，单位毫秒
 	 */
-	startTime: number;
+	startTime?: number;
 
 	/**
 	 * 该注音的结束时间，单位毫秒
 	 */
-	endTime: number;
+	endTime?: number;
 }
 
 /**
  * 一个歌词音节
  */
 export interface Syllable {
+	/** Pronunciation span without authored timing. */
+	untimed?: boolean;
 	/**
 	 * 该音节的内容
 	 * - 如果是普通音节，为常规歌词文本

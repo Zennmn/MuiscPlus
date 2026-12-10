@@ -383,7 +383,7 @@
     "description": "Toggle label"
   },
   "descOverrideAIPrompt": {
-    "message": "Tumia maagizo maalum kwa tafsiri ya Gemini/OpenRouter. Tumia {targetLang} na {lyrics}.",
+    "message": "Ongeza maagizo maalum kwa tafsiri ya AI. Tumia {targetLang} na {lyrics}.",
     "description": "Description"
   },
   "labelCustomAIPrompt": {
@@ -425,6 +425,24 @@
   "descLargerTextMode": {
     "message": "Chagua ni sehemu gani ya maandishi inapaswa kuonekana kubwa zaidi.",
     "description": "Description"
+  },
+  "labelInlinePronunciationAlignment": {
+    "message": "Mpangilio wa matamshi kwa kila neno"
+  },
+  "descInlinePronunciationAlignment": {
+    "message": "Chagua jinsi ya kupanga matamshi kulingana na kila neno la wimbo."
+  },
+  "optionPronunciationCentered": {
+    "message": "Katikati"
+  },
+  "optionPronunciationWordStart": {
+    "message": "Mwanzo wa neno"
+  },
+  "settingHideChinesePronunciation": {
+    "message": "Ficha matamshi ya Kichina"
+  },
+  "descHideChinesePronunciation": {
+    "message": "Ficha miongozo ya matamshi ya Kichina na uache Jyutping ya Kikantoni."
   },
   "settingHideLatinPronunciation": {
     "message": "Ficha matamshi ya Kilatini",
@@ -1231,6 +1249,12 @@
   },
   "descCustomLLMKey": {
     "message": "Stored locally and sent only to your configured API address. Leave blank if no key is needed."
+  },
+  "labelCustomLLMHeaders": {
+    "message": "Vichwa maalum vya ombi"
+  },
+  "descCustomLLMHeaders": {
+    "message": "Kwa tafsiri, unukuzi na majaribio ya muunganisho. Weka jozi moja ya Jina: thamani kwa kila mstari."
   },
   "labelCustomLLMModel": {
     "message": "Model name"

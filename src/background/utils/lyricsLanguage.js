@@ -10,6 +10,66 @@ export function isChineseLanguage(language) {
   return CHINESE_LANGUAGES.has(normalizeLanguage(language));
 }
 
+const languageTag = value => String(value || '').trim().toLowerCase().replace(/_/g, '-');
+
+export function isCantoneseTag(value) {
+  const tag = languageTag(value);
+  return /^yue(?:-|$)|^zh-yue(?:-|$)|(?:^|-)jyutping(?:-|$)/.test(tag);
+}
+
+export function hasJyutping(readings) {
+  const syllablePattern = /^(?:(?:ng|gw|kw|[bpmfdtnlgkhwzcsj])?(?:aa(?:ng|[iumnptk])?|a(?:ng|[iumnptk])|e(?:ng|[imptk])?|i(?:ng|[umnptk])?|o(?:ng|[eiumnptk])?|u(?:ng|[intk])?|oe(?:ng|[tk])?|eo[int]|yu[nt]?)|m|ng)$/;
+  const distinctive = /^(?:(?:gw|kw)[a-z]+|[bpmfdtnlgkhwzcsj]?(?:oeng|oek|eo[int]|yut))$/;
+  const shared = /^(?:ng[a-z]+|[bpmfdtnlgkhwzcsj]?(?:aa.*|oi|oet?))$/;
+  const unnumbered = new Set();
+  const numbered = new Set();
+  for (const [, syllable, tone] of readings.toLowerCase().matchAll(/(?<![\p{L}\p{N}])([a-z]+)([1-6])?(?![\p{L}\p{N}])/gu)) {
+    if (!syllablePattern.test(syllable)) continue;
+    if (!tone) {
+      if (distinctive.test(syllable)) return true;
+      if (shared.test(syllable)) unnumbered.add(syllable);
+    } else {
+      const checked = /[ptk]$/.test(syllable);
+      if (checked && !'136'.includes(tone)) continue;
+      if (distinctive.test(syllable) || shared.test(syllable)) return true;
+      if (checked || tone === '6') numbered.add(syllable);
+    }
+  }
+  return unnumbered.size >= 2 || numbered.size >= 2;
+}
+
+const isPinyinTag = tag => /^cmn(?:-|$)|(?:^|-)pinyin(?:-|$)/.test(languageTag(tag));
+
+export function pronunciationText(line) {
+  return [line.romanizedText, ...(line.syllabus || []).flatMap(word =>
+    [word.romanizedText, ...(word.amllWord?.ruby || []).map(ruby => ruby.word)])].filter(Boolean).join(' ');
+}
+
+export function chinesePronunciationPolicy(lyrics, songInfo = {}) {
+  const context = getLyricsLanguageContext(lyrics, songInfo);
+  const language = languageTag(lyrics.metadata?.language || lyrics.metadata?.lang || songInfo.language);
+  const readings = lyrics.data.map(pronunciationText).join(' ');
+  const hasReadings = /[^\s\u200B]/u.test(readings);
+  if (isCantoneseTag(language) || lyrics.data.some(line => isCantoneseTag(line.language || line.lang))) {
+    return hasReadings ? 'standard' : 'cantonese-only';
+  }
+  const text = lyrics.data.map(line => line.text || '').join(' ');
+  if (!isChineseLanguage(context.language) &&
+      ((context.language && context.language !== 'ko') || context.hasJapaneseOrKorean ||
+       !isChineseLyricLine({ text }, { ...context, language: '' }))) {
+    return 'standard';
+  }
+
+  const explicitPinyin = lyrics.data.some(line => isPinyinTag(line.romanizationLanguage));
+  const hasCantonese = lyrics.data.some(line => isCantoneseTag(line.romanizationLanguage) &&
+    /[^\s\u200B]/u.test(pronunciationText(line)));
+  const unlabeled = lyrics.data.filter(line => !isPinyinTag(line.romanizationLanguage)).map(pronunciationText).join(' ');
+  if (hasCantonese || hasJyutping(unlabeled)) return 'standard';
+
+  const explicit = /^(?:cmn|wuu|nan|hak|hsn|gan|lzh)(?:-|$)|^zh-(?:hans|cn|sg)(?:-|$)/.test(language);
+  return explicit || explicitPinyin || hasReadings ? 'hidden' : 'cantonese-only';
+}
+
 export function getLyricsLanguageContext(lyrics, songInfo = {}) {
   const lines = lyrics?.data || [];
   return {

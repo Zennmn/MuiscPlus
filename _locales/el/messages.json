@@ -383,7 +383,7 @@
     "description": "Toggle label"
   },
   "descOverrideAIPrompt": {
-    "message": "Χρησιμοποιήστε προσαρμοσμένες εντολές για μετάφραση Gemini/OpenRouter. Χρησιμοποιήστε {targetLang} και {lyrics}.",
+    "message": "Προσθέστε προσαρμοσμένες οδηγίες για μετάφραση με AI. Χρησιμοποιήστε τα {targetLang} και {lyrics}.",
     "description": "Description"
   },
   "labelCustomAIPrompt": {
@@ -425,6 +425,24 @@
   "descLargerTextMode": {
     "message": "Επιλέξτε ποιο τμήμα του κειμένου πρέπει να εμφανίζεται μεγαλύτερο.",
     "description": "Description"
+  },
+  "labelInlinePronunciationAlignment": {
+    "message": "Στοίχιση προφοράς ανά λέξη"
+  },
+  "descInlinePronunciationAlignment": {
+    "message": "Επιλέξτε πώς στοιχίζεται η προφορά με κάθε λέξη των στίχων."
+  },
+  "optionPronunciationCentered": {
+    "message": "Στο κέντρο"
+  },
+  "optionPronunciationWordStart": {
+    "message": "Στην αρχή της λέξης"
+  },
+  "settingHideChinesePronunciation": {
+    "message": "Απόκρυψη κινεζικής προφοράς"
+  },
+  "descHideChinesePronunciation": {
+    "message": "Αποκρύπτει τις φωνητικές ενδείξεις των κινεζικών και διατηρεί το καντονέζικο Jyutping."
   },
   "settingHideLatinPronunciation": {
     "message": "Απόκρυψη λατινικής προφοράς",
@@ -1231,6 +1249,12 @@
   },
   "descCustomLLMKey": {
     "message": "Stored locally and sent only to your configured API address. Leave blank if no key is needed."
+  },
+  "labelCustomLLMHeaders": {
+    "message": "Προσαρμοσμένες κεφαλίδες αιτημάτων"
+  },
+  "descCustomLLMHeaders": {
+    "message": "Για μετάφραση, μεταγραφή και δοκιμές σύνδεσης. Εισαγάγετε ένα ζεύγος Όνομα: τιμή ανά γραμμή."
   },
   "labelCustomLLMModel": {
     "message": "Model name"

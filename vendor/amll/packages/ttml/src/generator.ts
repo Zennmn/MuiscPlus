@@ -549,6 +549,8 @@ export class TTMLGenerator {
 			QualifiedAttributes.TtsRuby,
 			Values.RubyContainer,
 		);
+		containerSpan.setAttribute(Attributes.Begin, this.formatTime(syllable.startTime));
+		containerSpan.setAttribute(Attributes.End, this.formatTime(syllable.endTime));
 
 		if (syllable.obscene) {
 			containerSpan.setAttributeNS(
@@ -589,8 +591,10 @@ export class TTMLGenerator {
 				QualifiedAttributes.TtsRuby,
 				Values.RubyText,
 			);
-			rtSpan.setAttribute(Attributes.Begin, this.formatTime(rt.startTime));
-			rtSpan.setAttribute(Attributes.End, this.formatTime(rt.endTime));
+			if (rt.startTime !== undefined && rt.endTime !== undefined) {
+				rtSpan.setAttribute(Attributes.Begin, this.formatTime(rt.startTime));
+				rtSpan.setAttribute(Attributes.End, this.formatTime(rt.endTime));
+			}
 			rtSpan.textContent = rt.text;
 			textContainerSpan.appendChild(rtSpan);
 		});

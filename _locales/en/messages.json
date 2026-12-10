@@ -412,7 +412,7 @@
     "description": "Toggle label"
   },
   "descOverrideAIPrompt": {
-    "message": "Use a custom prompt for Gemini/OpenRouter translations. Use {targetLang} and {lyrics} placeholders.",
+    "message": "Add custom instructions for AI translations. Use {targetLang} and {lyrics} placeholders.",
     "description": "Description"
   },
   "labelCustomAIPrompt": {
@@ -454,6 +454,24 @@
   "descLargerTextMode": {
     "message": "Choose whether lyrics or pronunciation appears larger when both are displayed.",
     "description": "Description"
+  },
+  "labelInlinePronunciationAlignment": {
+    "message": "Inline pronunciation alignment"
+  },
+  "descInlinePronunciationAlignment": {
+    "message": "Choose how pronunciation is aligned with each lyric word."
+  },
+  "optionPronunciationCentered": {
+    "message": "Centered"
+  },
+  "optionPronunciationWordStart": {
+    "message": "Word start"
+  },
+  "settingHideChinesePronunciation": {
+    "message": "Hide Chinese pronunciation"
+  },
+  "descHideChinesePronunciation": {
+    "message": "Hide Chinese phonetic guides while keeping Cantonese Jyutping."
   },
   "settingHideLatinPronunciation": {
     "message": "Hide Latin Pronunciation",
@@ -833,6 +851,12 @@
   },
   "descCustomLLMKey": {
     "message": "The key is stored locally and sent only to the API address you configure. Leave it blank if the service does not require one."
+  },
+  "labelCustomLLMHeaders": {
+    "message": "Custom request headers"
+  },
+  "descCustomLLMHeaders": {
+    "message": "For translation, transliteration, and connection tests. Enter one Name: value pair per line."
   },
   "labelCustomLLMModel": {
     "message": "Model name"

@@ -383,7 +383,7 @@
     "description": "Toggle label"
   },
   "descOverrideAIPrompt": {
-    "message": "Brug brugerdefinerede prompter til Gemini/OpenRouter oversættelse. Brug {targetLang} og {lyrics}.",
+    "message": "Tilføj brugerdefinerede instruktioner til AI-oversættelse. Brug {targetLang} og {lyrics}.",
     "description": "Description"
   },
   "labelCustomAIPrompt": {
@@ -425,6 +425,24 @@
   "descLargerTextMode": {
     "message": "Vælg hvilken del af teksten der skal vises større.",
     "description": "Description"
+  },
+  "labelInlinePronunciationAlignment": {
+    "message": "Justering af udtale ved ord"
+  },
+  "descInlinePronunciationAlignment": {
+    "message": "Vælg, hvordan udtalen placeres i forhold til hvert ord i sangteksten."
+  },
+  "optionPronunciationCentered": {
+    "message": "Centreret"
+  },
+  "optionPronunciationWordStart": {
+    "message": "Ved ordets start"
+  },
+  "settingHideChinesePronunciation": {
+    "message": "Skjul kinesisk udtale"
+  },
+  "descHideChinesePronunciation": {
+    "message": "Skjuler kinesiske udtaleangivelser og bevarer kantonesisk jyutping."
   },
   "settingHideLatinPronunciation": {
     "message": "Skjul latinsk udtale",
@@ -1231,6 +1249,12 @@
   },
   "descCustomLLMKey": {
     "message": "Stored locally and sent only to your configured API address. Leave blank if no key is needed."
+  },
+  "labelCustomLLMHeaders": {
+    "message": "Brugerdefinerede anmodningsheadere"
+  },
+  "descCustomLLMHeaders": {
+    "message": "Til oversættelse, translitteration og forbindelsestest. Indtast ét par Navn: værdi pr. linje."
   },
   "labelCustomLLMModel": {
     "message": "Model name"

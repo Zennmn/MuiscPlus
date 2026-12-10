@@ -383,7 +383,7 @@
     "description": "Toggle label"
   },
   "descOverrideAIPrompt": {
-    "message": "Gebruik gepasmaakte instruksies vir Gemini/OpenRouter vertaling. Gebruik {targetLang} en {lyrics}.",
+    "message": "Voeg gepasmaakte instruksies vir KI-vertaling by. Gebruik {targetLang} en {lyrics}.",
     "description": "Description"
   },
   "labelCustomAIPrompt": {
@@ -425,6 +425,24 @@
   "descLargerTextMode": {
     "message": "Kies watter deel van die teks groter moet verskyn.",
     "description": "Description"
+  },
+  "labelInlinePronunciationAlignment": {
+    "message": "Belyning van uitspraak by woorde"
+  },
+  "descInlinePronunciationAlignment": {
+    "message": "Kies hoe die uitspraak met elke liriekwoord belyn word."
+  },
+  "optionPronunciationCentered": {
+    "message": "Gesentreer"
+  },
+  "optionPronunciationWordStart": {
+    "message": "Woordbegin"
+  },
+  "settingHideChinesePronunciation": {
+    "message": "Versteek Chinese uitspraak"
+  },
+  "descHideChinesePronunciation": {
+    "message": "Versteek Chinese uitspraakgidse en behou Kantonees Jyutping."
   },
   "settingHideLatinPronunciation": {
     "message": "Versteek Latynse uitspraak",
@@ -1231,6 +1249,12 @@
   },
   "descCustomLLMKey": {
     "message": "Stored locally and sent only to your configured API address. Leave blank if no key is needed."
+  },
+  "labelCustomLLMHeaders": {
+    "message": "Pasgemaakte versoekopskrifte"
+  },
+  "descCustomLLMHeaders": {
+    "message": "Vir vertaling, transliterasie en verbindingstoetse. Voer een Naam: waarde-paar per reël in."
   },
   "labelCustomLLMModel": {
     "message": "Model name"

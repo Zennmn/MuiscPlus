@@ -15,7 +15,7 @@ import {
 } from '../lib/appleLyricsSources.js';
 import {
     CustomLLMProvider,
-    customLLMEndpoint
+    customLLMEndpoint, parseCustomHeaders
 } from '../background/services/translation/providers/CustomLLMProvider.js';
 import {
     deleteImportedFont,
@@ -32,6 +32,7 @@ const ENUM_SETTINGS = {
     appleMusicDisplayMode: new Set(['none', 'translate', 'romanize', 'both']),
     appleMusicTitleCorrection: new Set(['off', 'original', 'cn', 'jp']),
     largerTextMode: new Set(['lyrics', 'romanization']),
+    inlinePronunciationAlignment: new Set(['centered', 'amll']),
     translationProvider: new Set(['google', 'gemini', 'openrouter', 'customllm', 'deepl', 'deepl-keyless']),
     llmThinkingFormat: LLM_THINKING_FORMATS,
     llmThinkingEffort: LLM_THINKING_EFFORTS,
@@ -408,6 +409,7 @@ function normalizeLLMTestValues(input = {}) {
         customLLMBaseUrl: trim(input.customLLMBaseUrl ?? current.customLLMBaseUrl),
         customLLMApiKey: trim(input.customLLMApiKey ?? current.customLLMApiKey),
         customLLMModel: trim(input.customLLMModel ?? current.customLLMModel),
+        customLLMHeaders: String(input.customLLMHeaders ?? current.customLLMHeaders ?? ''),
         llmThinkingFormat: LLM_THINKING_FORMATS.has(thinkingFormat) ? thinkingFormat : 'auto',
         llmThinkingEnabled: typeof input.llmThinkingEnabled === 'boolean'
             ? input.llmThinkingEnabled
@@ -472,6 +474,7 @@ export async function testCustomLLMConnection(input = {}) {
         throw new MiuixActionError('LLM_MODEL_REQUIRED', 'Enter a model name.');
     }
 
+    parseCustomHeaders(values.customLLMHeaders);
     updateSettings(values);
 
     // Keep both browser API calls inside the original user-activation task.
@@ -490,7 +493,7 @@ export async function testCustomLLMConnection(input = {}) {
     }
 
     try {
-        const result = await new CustomLLMProvider(values).translate(['Hello, world.'], 'zh-CN');
+        const result = await new CustomLLMProvider(values).translate(['Hello, world.'], 'zh-CN', {}, { useCustomHeaders: true });
         return {
             endpoint: endpoint.href,
             origin: endpoint.origin,

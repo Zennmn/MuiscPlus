@@ -383,7 +383,7 @@
     "description": "Toggle label"
   },
   "descOverrideAIPrompt": {
-    "message": "Власний запит для перекладів Gemini/OpenRouter. Використовуйте параметри {targetLang} та {lyrics}.",
+    "message": "Додайте власні інструкції для перекладу за допомогою ШІ. Використовуйте {targetLang} і {lyrics}.",
     "description": "Description"
   },
   "labelCustomAIPrompt": {
@@ -425,6 +425,24 @@
   "descLargerTextMode": {
     "message": "Виберіть, що відображатиметься більшим шрифтом, якщо одночасно показується і текст пісні, і транскрипція.",
     "description": "Description"
+  },
+  "labelInlinePronunciationAlignment": {
+    "message": "Вирівнювання вимови за словами"
+  },
+  "descInlinePronunciationAlignment": {
+    "message": "Виберіть, як вирівнювати вимову відносно кожного слова пісні."
+  },
+  "optionPronunciationCentered": {
+    "message": "По центру"
+  },
+  "optionPronunciationWordStart": {
+    "message": "За початком слова"
+  },
+  "settingHideChinesePronunciation": {
+    "message": "Приховати вимову китайською"
+  },
+  "descHideChinesePronunciation": {
+    "message": "Приховує підказки з вимови китайською і зберігає кантонський ютпхін."
   },
   "settingHideLatinPronunciation": {
     "message": "Приховувати транскрипцію латиницею",
@@ -1231,6 +1249,12 @@
   },
   "descCustomLLMKey": {
     "message": "Stored locally and sent only to your configured API address. Leave blank if no key is needed."
+  },
+  "labelCustomLLMHeaders": {
+    "message": "Власні заголовки запитів"
+  },
+  "descCustomLLMHeaders": {
+    "message": "Для перекладу, транслітерації та перевірки з’єднання. Введіть по одній парі Назва: значення в рядку."
   },
   "labelCustomLLMModel": {
     "message": "Model name"

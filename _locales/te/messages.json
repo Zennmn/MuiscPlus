@@ -383,7 +383,7 @@
     "description": "Toggle label"
   },
   "descOverrideAIPrompt": {
-    "message": "Gemini/OpenRouter అనువాదం కోసం కస్టమ్ ప్రాంప్ట్‌లను ఉపయోగించండి. {targetLang} మరియు {lyrics} ఉపయోగించండి.",
+    "message": "AI అనువాదానికి మీ సూచనలను జోడించండి. {targetLang} మరియు {lyrics} ఉపయోగించండి.",
     "description": "Description"
   },
   "labelCustomAIPrompt": {
@@ -425,6 +425,24 @@
   "descLargerTextMode": {
     "message": "టెక్స్ట్‌లో ఏ భాగం పెద్దదిగా కనిపించాలో ఎంచుకోండి.",
     "description": "Description"
+  },
+  "labelInlinePronunciationAlignment": {
+    "message": "పదాలతో ఉచ్చారణ అమరిక"
+  },
+  "descInlinePronunciationAlignment": {
+    "message": "పాటలోని ప్రతి పదంతో ఉచ్చారణను ఎలా అమర్చాలో ఎంచుకోండి."
+  },
+  "optionPronunciationCentered": {
+    "message": "మధ్యలో"
+  },
+  "optionPronunciationWordStart": {
+    "message": "పదం ప్రారంభంలో"
+  },
+  "settingHideChinesePronunciation": {
+    "message": "చైనీస్ ఉచ్చారణను దాచు"
+  },
+  "descHideChinesePronunciation": {
+    "message": "చైనీస్ ఉచ్చారణ సూచనలను దాచి కాంటనీస్ జ్యూట్‌పింగ్‌ను ఉంచుతుంది."
   },
   "settingHideLatinPronunciation": {
     "message": "లాటిన్ ఉచ్చారణను దాచు",
@@ -1231,6 +1249,12 @@
   },
   "descCustomLLMKey": {
     "message": "Stored locally and sent only to your configured API address. Leave blank if no key is needed."
+  },
+  "labelCustomLLMHeaders": {
+    "message": "అనుకూల అభ్యర్థన హెడర్‌లు"
+  },
+  "descCustomLLMHeaders": {
+    "message": "అనువాదం, లిప్యంతరీకరణ మరియు కనెక్షన్ పరీక్షల కోసం. ప్రతి పంక్తిలో ఒక పేరు: విలువ జతను నమోదు చేయండి."
   },
   "labelCustomLLMModel": {
     "message": "Model name"

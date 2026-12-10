@@ -11,6 +11,6 @@ export function createLineMaskAnimator(
 	if (context.supportMaskImage) {
 		return new WebMaskAnimator(words, context);
 	} else {
-		return new CalcMaskAnimator(words, context);
+		return new CalcMaskAnimator(words);
 	}
 }

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync, existsSync } from 'node:fs';
+import { readFileSync, existsSync, readdirSync } from 'node:fs';
 
 test('manifest injects only Apple Music and references built local assets', () => {
   const root = new URL('../', import.meta.url);
@@ -20,4 +20,25 @@ test('manifest injects only Apple Music and references built local assets', () =
   assert.ok(resources.includes('src/player-frame/index.html'));
   assert.ok(resources.includes('src/inject/applemusic/songTracker.js'));
   assert.ok(resources.includes('src/modules/applemusic/style.css'));
+});
+
+test('all extension locales provide the pronunciation switch and custom header labels', () => {
+  const locales = new URL('../_locales/', import.meta.url);
+  for (const locale of readdirSync(locales, { withFileTypes: true }).filter(entry => entry.isDirectory())) {
+    const messages = JSON.parse(readFileSync(new URL(locale.name + '/messages.json', locales), 'utf8'));
+    for (const key of ['settingHideChinesePronunciation', 'descHideChinesePronunciation', 'labelCustomLLMHeaders', 'descCustomLLMHeaders']) {
+      assert.ok(messages[key]?.message?.trim(), locale.name + ' is missing ' + key);
+    }
+  }
+});
+
+test('all extension locales provide both inline pronunciation alignment choices', () => {
+  const locales = new URL('../_locales/', import.meta.url);
+  for (const locale of readdirSync(locales, { withFileTypes: true }).filter(entry => entry.isDirectory())) {
+    const messages = JSON.parse(readFileSync(new URL(locale.name + '/messages.json', locales), 'utf8'));
+    for (const key of ['labelInlinePronunciationAlignment', 'descInlinePronunciationAlignment',
+      'optionPronunciationCentered', 'optionPronunciationWordStart']) {
+      assert.ok(messages[key]?.message?.trim(), locale.name + ' is missing ' + key);
+    }
+  }
 });

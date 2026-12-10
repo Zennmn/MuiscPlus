@@ -410,7 +410,7 @@
     "description": "Toggle label"
   },
   "descOverrideAIPrompt": {
-    "message": "针对 Gemini/OpenRouter 翻译使用自定义提示词。请使用 {targetLang} 和 {lyrics} 占位符。",
+    "message": "为 AI 翻译添加自己的要求。可用 {targetLang} 和 {lyrics}。",
     "description": "Description"
   },
   "labelCustomAIPrompt": {
@@ -452,6 +452,24 @@
   "descLargerTextMode": {
     "message": "选择当两者同时显示时，哪个文本显示得更大。",
     "description": "Description"
+  },
+  "labelInlinePronunciationAlignment": {
+    "message": "行内音译对齐"
+  },
+  "descInlinePronunciationAlignment": {
+    "message": "选择音译在每个歌词词组中的对齐方式。"
+  },
+  "optionPronunciationCentered": {
+    "message": "居中"
+  },
+  "optionPronunciationWordStart": {
+    "message": "词首对齐"
+  },
+  "settingHideChinesePronunciation": {
+    "message": "隐藏中文音译"
+  },
+  "descHideChinesePronunciation": {
+    "message": "隐藏中文读音标注，保留粤语粤拼。"
   },
   "settingHideLatinPronunciation": {
     "message": "隐藏拉丁文本注音",
@@ -831,6 +849,12 @@
   },
   "descCustomLLMKey": {
     "message": "密钥仅保存在本地，并只发送到所配置的 API 地址。若服务无需密钥，请留空。"
+  },
+  "labelCustomLLMHeaders": {
+    "message": "自定义请求头"
+  },
+  "descCustomLLMHeaders": {
+    "message": "用于翻译、音译和连接测试。每行输入一组「名称: 值」。"
   },
   "labelCustomLLMModel": {
     "message": "模型名称"

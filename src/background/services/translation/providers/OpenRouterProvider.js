@@ -5,6 +5,9 @@ import { Utilities } from '../../../utils/utilities.js';
 import { buildLLMThinkingParameters } from './CustomLLMProvider.js';
 import { GeminiRomanizer } from '../../../gemini/geminiRomanizer.js';
 import { GeminiService } from '../../../gemini/geminiService.js';
+import { unitSystemPrompt } from '../../../gemini/unitRomanization.js';
+import { chatMessages, cleanLLMJson, fetchLLMJson, llmRequestSignal } from '../llmTransport.js';
+import { parseStructuredTranslation, TRANSLATION_SYSTEM_PROMPT, validateTranslationInput } from '../structuredTranslation.js';
 
 export class OpenRouterProvider extends TranslationProvider {
     constructor(settings) {
@@ -13,84 +16,43 @@ export class OpenRouterProvider extends TranslationProvider {
         this.model = settings.openRouterModel || 'google/gemini-2.0-flash-001';
     }
 
-    async translate(texts, targetLang, songInfo = {}) {
-        if (!this.apiKey) {
-            throw new Error('OpenRouter API Key is missing. Please set it in Settings.');
-        }
-
-        let prompt = createTranslationPrompt(this.settings, texts, targetLang, songInfo);
-
-        // Append specific instruction for OpenRouter JSON response format
-        prompt += `\n\nIMPORTANT OUTPUT FORMAT:
-You must return a valid JSON object exactly like this:
-{
-  "translated_lyrics": [
-    "translated line 1",
-    "translated line 2",
-    ... (one string per input line)
-  ],
-  "target_language": "${targetLang}"
-}
-Do not wrap in Markdown code blocks. Just the raw JSON string.`;
-
-        const response = await fetch("https://openrouter.ai/api/v1/chat/completions", {
-            method: "POST",
-            headers: {
-                "Authorization": `Bearer ${this.apiKey}`,
-                "Content-Type": "application/json",
-                "HTTP-Referer": "https://github.com/ibratabian17/youlyplus", // Site URL for rankings on openrouter.ai.
-                "X-Title": "YouLy+" // Site title for rankings on openrouter.ai.
-            },
-            body: JSON.stringify({
-                "model": this.model,
-                "messages": [
-                    {
-                        "role": "system",
-                        "content": "You are a helpful assistant that translates song lyrics. You must return only valid JSON."
-                    },
-                    {
-                        "role": "user",
-                        "content": prompt
-                    }
-                ],
-                "response_format": { "type": "json_object" },
-                ...buildLLMThinkingParameters(this.settings, 'openrouter')
-            })
-        });
-
-        if (!response.ok) {
-            const errorData = await response.json().catch(() => ({}));
-            throw new Error(`OpenRouter API Error: ${response.status} ${errorData.error?.message || response.statusText}`);
-        }
-
-        const data = await response.json();
-        const rawContent = data.choices[0].message.content;
-
-        return this.parseResponse(rawContent, texts.length);
+    async translateStructured(lines, targetLang, songInfo, { signal } = {}) {
+        validateTranslationInput(lines);
+        const prompt = createTranslationPrompt(this.settings, lines, targetLang, songInfo);
+        const messages = chatMessages(this.model, TRANSLATION_SYSTEM_PROMPT, [{ role: 'user', content: prompt }]);
+        const content = await this.requestContent(messages, signal);
+        return parseStructuredTranslation(content, lines);
     }
 
-    async romanize(originalLyrics, targetLang, songInfo = {}, targetScript = 'latin') {
-        if (!this.apiKey) {
-            throw new Error('OpenRouter API Key is missing. Please set it in Settings.');
-        }
-
+    async romanize(originalLyrics, targetLang, songInfo = {}, targetScript = 'latin', options = {}) {
         // Latin output follows the shared per-unit contract instead of the
         // free-text path below, so both AI providers behave identically.
         if (targetScript === 'latin') {
             const romanizer = new GeminiRomanizer(this.settings, {
                 providerName: 'OpenRouter',
-                requestContent: (contents, schema) => this.requestRomanization(contents, schema),
+                requestContent: (contents, _schema, signal) => {
+                    const messages = chatMessages(this.model, unitSystemPrompt(), contents.map(({ role, parts }) => ({
+                        role: role === 'model' ? 'assistant' : role,
+                        content: parts.map(part => part.text).join('\n'),
+                    })));
+                    return this.requestContent(messages, signal);
+                },
             });
             return romanizer.romanize(
-                GeminiService.prepareStructuredInput(originalLyrics), songInfo, targetLang, targetScript
+                GeminiService.prepareStructuredInput(originalLyrics), GeminiService.romanizationContext(originalLyrics, songInfo), targetLang, targetScript, options
             );
         }
 
+        if (!this.apiKey) {
+            throw new Error('OpenRouter API Key is missing. Please set it in Settings.');
+        }
+        const signal = llmRequestSignal(options.signal);
+        signal.throwIfAborted();
         const { lyricsForApi, reconstructionPlan } = this.prepareLyrics(originalLyrics, targetScript);
         const hasAnyChunks = lyricsForApi.some(line => line.chunk && line.chunk.length > 0);
 
         if (lyricsForApi.length === 0) {
-            return this.reconstructLyrics([], reconstructionPlan, hasAnyChunks);
+            return this.reconstructLyrics([], reconstructionPlan);
         }
 
         let prompt;
@@ -106,16 +68,8 @@ Do not wrap in Markdown code blocks. Just the raw JSON string.`;
         // Add specific instruction for OpenRouter
         const refinedPrompt = prompt + `\n\nIMPORTANT: Return PURE JSON only. No markdown formatting.`;
 
-        const messages = [
-            {
-                "role": "system",
-                "content": "You are a helpful assistant that provides phonetic romanization for song lyrics. YOU MUST RETURN VALID JSON."
-            },
-            {
-                "role": "user",
-                "content": refinedPrompt
-            }
-        ];
+        const messages = chatMessages(this.model, 'Transliterate how lyrics are sung into the requested script. Return only JSON.',
+            [{ role: 'user', content: refinedPrompt }]);
 
         const validResultsMap = new Map();
         let lastError = null;
@@ -125,29 +79,8 @@ Do not wrap in Markdown code blocks. Just the raw JSON string.`;
 
         for (let attempt = 1; attempt <= maxAttempts; attempt++) {
             try {
-                const response = await fetch("https://openrouter.ai/api/v1/chat/completions", {
-                    method: "POST",
-                    headers: {
-                        "Authorization": `Bearer ${this.apiKey}`,
-                        "Content-Type": "application/json",
-                        "HTTP-Referer": "https://github.com/ibratabian17/youlyplus",
-                        "X-Title": "YouLy+"
-                    },
-                    body: JSON.stringify({
-                        "model": this.model,
-                        "messages": messages,
-                        "response_format": { "type": "json_object" }
-                    })
-                });
-
-                if (!response.ok) {
-                    const errorData = await response.json().catch(() => ({}));
-                    throw new Error(`OpenRouter Romanization API Error: ${response.status} ${errorData.error?.message || response.statusText}`);
-                }
-
-                const data = await response.json();
-                const rawContent = data.choices[0]?.message?.content;
-                const cleanedText = this.cleanJsonOutput(rawContent);
+                const rawContent = await this.requestContent(messages, signal, false);
+                const cleanedText = cleanLLMJson(rawContent);
 
                 let parsedJson;
                 try {
@@ -230,6 +163,8 @@ Requirements:
                 }
 
             } catch (e) {
+                signal.throwIfAborted();
+                if (e instanceof RangeError) throw e;
                 console.warn(`OpenRouter API attempt ${attempt} failed:`, e.message);
                 lastError = e;
                 if (attempt === maxAttempts && validResultsMap.size === 0) {
@@ -248,44 +183,27 @@ Requirements:
             return { text: origLine.text, original_line_index: index };
         });
 
-        return this.reconstructLyrics(assembledLines, reconstructionPlan, hasAnyChunks);
+        return this.reconstructLyrics(assembledLines, reconstructionPlan);
     }
 
-    /** OpenRouter request used by the shared per-unit romanizer. */
-    async requestRomanization(contents, schema) {
-        const messages = [
-            {
-                role: 'system',
-                content: 'Transliterate song lyrics phonetically into the requested target script. Do not translate their meaning. '
-                    + 'Return only valid JSON following the requested schema: one reading string per input unit, same order, same count. '
-                    + 'Copy Latin units verbatim. Use this output structure: ' + JSON.stringify(schema),
-            },
-            ...contents.map(({ role, parts }) => ({
-                role: role === 'model' ? 'assistant' : role,
-                content: parts.map(part => part.text || '').join('\n'),
-            })),
-        ];
-        const response = await fetch('https://openrouter.ai/api/v1/chat/completions', {
-            method: 'POST',
+    async requestContent(messages, signal, useThinking = true) {
+        if (!this.apiKey) throw new Error('OpenRouter API Key is missing. Please set it in Settings.');
+        const data = await fetchLLMJson('https://openrouter.ai/api/v1/chat/completions', 'OpenRouter API', {
             headers: {
                 Authorization: 'Bearer ' + this.apiKey,
                 'Content-Type': 'application/json',
                 'HTTP-Referer': 'https://github.com/ibratabian17/youlyplus',
                 'X-Title': 'YouLy+'
             },
-            body: JSON.stringify({
+            signal,
+            body: {
                 model: this.model,
                 messages,
                 response_format: { type: 'json_object' },
-                ...buildLLMThinkingParameters(this.settings, 'openrouter')
-            })
+                ...(useThinking ? buildLLMThinkingParameters(this.settings, 'openrouter') : {}),
+            },
         });
-        if (!response.ok) {
-            const errorData = await response.json().catch(() => ({}));
-            throw new Error('OpenRouter API Error: ' + response.status + ' ' + (errorData.error?.message || response.statusText));
-        }
-        const data = await response.json();
-        const content = data.choices?.[0]?.message?.content;
+        const content = data?.choices?.[0]?.message?.content;
         if (typeof content !== 'string') throw new Error('OpenRouter returned no message content.');
         return content;
     }
@@ -330,36 +248,6 @@ Requirements:
         return true;
     }
 
-    parseResponse(rawText, expectedLength) {
-        try {
-            // Clean up markdown code blocks if present
-            const cleanText = this.cleanJsonOutput(rawText);
-
-            const parsed = JSON.parse(cleanText);
-
-            if (!Array.isArray(parsed.translated_lyrics)) {
-                throw new Error("Response JSON does not contain 'translated_lyrics' array");
-            }
-
-            if (parsed.translated_lyrics.length !== expectedLength) {
-                console.warn(`OpenRouter returned ${parsed.translated_lyrics.length} lines, expected ${expectedLength}.`);
-            }
-
-            return parsed.translated_lyrics;
-        } catch (e) {
-            console.error("Failed to parse OpenRouter response:", rawText);
-            throw new Error(`Failed to parse translation response: ${e.message}`);
-        }
-    }
-
-    cleanJsonOutput(text) {
-        if (!text) return "";
-        return text
-            .replace(/^```json\s*/i, "")
-            .replace(/^```\s*/i, "")
-            .replace(/\s*```$/, "");
-    }
-
     prepareLyrics(originalLyrics, targetScript = 'latin') {
         const lyricsForApi = [];
         const reconstructionPlan = [];
@@ -402,7 +290,7 @@ Requirements:
         return { lyricsForApi, reconstructionPlan };
     }
 
-    reconstructLyrics(romanizedApiLyrics, reconstructionPlan, hasAnyChunks) {
+    reconstructLyrics(romanizedApiLyrics, reconstructionPlan) {
         const fullList = [];
 
         reconstructionPlan.forEach(planItem => {
@@ -411,7 +299,6 @@ Requirements:
             if (planItem.type === 'latin') {
                 // For already Latin lines, we need to ensure structure matches what the app expects
                 // Usually mapping back to 'syllabus' if 'chunk' is used internally
-                const chunks = planItem.data.syllabus || [];
                 reconstructedLine = {
                     ...planItem.data, // preserves original
                     // ensure we don't accidentally overwrite something wrong, but keep original structure
