@@ -1,4 +1,4 @@
-import { isDuplicatePronunciation, normalizeChineseLyrics } from './chineseLyrics.mjs';
+import { normalizeChineseLyrics } from './chineseLyrics.mjs';
 import { alignLyricVoices, startsRtl } from '../../vendor/amll/packages/core/src/utils/lyric-alignment.ts';
 
 const finite = (value, fallback = 0) => Number.isFinite(Number(value)) ? Number(value) : fallback;
@@ -57,8 +57,7 @@ export function convertLyrics(lyrics, settings = {}) {
       const startTime = Math.max(0, Math.round(finite(s.time, start)));
       const endTime = startTime + Math.max(0, Math.round(finite(s.duration)));
       const word = background ? primary(s).replace(/[()]/g, '') : primary(s);
-      let romanWord = showRoman ? secondary(s) : '';
-      if (settings.hidePhoneticDup && isDuplicatePronunciation(word, romanWord)) romanWord = '';
+      const romanWord = showRoman ? secondary(s) : '';
       return { ...s.amllWord, word, startTime, endTime, romanWord };
     }).filter(w => w.word.length > 0);
 

@@ -71,11 +71,16 @@ export function normalizeChineseLyrics(lyrics, settings = {}) {
     } else if (settings.hidePhoneticDup) {
       if (isDuplicatePronunciation(result.text || '', result.romanizedText)) delete result.romanizedText;
       if (result.syllabus) {
-        const duplicateLine = isDuplicatePronunciation(
-          result.text || '', result.syllabus.map(word => word.romanizedText || '').join('')
+        // Compare complete voices so shared words in mixed-language readings stay aligned.
+        const lead = result.syllabus.filter(word => !word.isBackground);
+        const backing = result.syllabus.filter(word => word.isBackground);
+        const duplicates = (words, original) => isDuplicatePronunciation(
+          original || words.map(word => word.text).join(''), words.map(word => word.romanizedText).join('')
         );
+        const duplicateLead = duplicates(lead, backing.length ? '' : result.text);
+        const duplicateBacking = duplicates(backing);
         result.syllabus = result.syllabus.map(word => {
-          if (!word.romanizedText || (!duplicateLine && !isDuplicatePronunciation(word.text, word.romanizedText))) return word;
+          if (!word.romanizedText || !(word.isBackground ? duplicateBacking : duplicateLead)) return word;
           const { romanizedText, ...original } = word;
           return original;
         });
